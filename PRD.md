@@ -105,7 +105,7 @@
 ---
 
 ## Task 7: FastAPI Routers, Startup Seed Service & Seed Notes
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Relevant Global Skill**: `None (FastAPI routes & startup seeding — no matching skill in ~/.gemini/config/skills/)`
 - **Objective**: Build FastAPI route modules (`pages.py`, `notes.py`, `search.py`, `chat.py`), `app/main.py` with lifespan DB initialization + auto-seeding from `seed_notes/`, and create 5 high-signal Markdown seed notes.
 - **Files to Create**:

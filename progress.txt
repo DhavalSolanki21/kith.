@@ -9,3 +9,4 @@ Initialized: 2026-12-08
 - [Task 4] Implemented text_extractor.py, chunking_service.py, embedding_service.py (all-MiniLM-L6-v2), vector_repository.py (ChromaDB), and tests/test_chunking_and_vectors.py (3/3 pytest tests passing).
 - [Task 5] Implemented ingestion_service.py and search_service.py (ingest_file, create_note, reindex_note, delete_note, get_tree, semantic & keyword search verified).
 - [Task 6] Implemented app/schemas/chat.py and app/services/chat_service.py (scoped ChromaDB retrieval, grounded prompt, inline [N] citations, and extractive fallback verified).
+- [Task 7] Implemented seed_notes/ (5 notes), seed_service.py, app/api/deps.py, pages.py, notes.py, search.py, chat.py, and app/main.py (TestClient smoke check passed: 5 notes, 17 chunks, 3 folders).
