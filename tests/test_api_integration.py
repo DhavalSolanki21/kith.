@@ -227,6 +227,23 @@ def test_resume_section_extraction_and_project_counting_query(api_client: TestCl
     assert "JusticeWatch" in data["sources"][0]["snippet"]
     assert "InfoManage" in data["sources"][0]["snippet"]
 
+    # Turn 2 follow-up: "can you tell me short descriptions" should contextualize via history
+    followup_res = api_client.post(
+        "/api/chat",
+        json={
+            "query": "can you tell me short descriptions",
+            "note_id_filter": note["id"],
+            "history": [
+                {"role": "user", "content": "can you tell how much projects I have in this resume?"},
+                {"role": "assistant", "content": data["answer"]},
+            ],
+        },
+    )
+    assert followup_res.status_code == 200
+    f_data = followup_res.json()
+    assert f_data["sources"][0]["section"] == "PROJECTS"
+    assert "[1]" in f_data["answer"]
+
 
 def test_workspace_html_and_health_endpoints(api_client: TestClient) -> None:
     html_res = api_client.get("/")

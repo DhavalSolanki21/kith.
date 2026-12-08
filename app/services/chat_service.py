@@ -81,14 +81,40 @@ class ChatService:
         self.llm_client = llm_client or LLMClient()
         self.top_k = top_k
 
+    @staticmethod
+    def _contextualize_retrieval_query(query: str, history: list) -> str:
+        """Expand short/ambiguous follow-up queries with recent user context for ChromaDB retrieval."""
+        if not history:
+            return query
+        word_count = len(query.split())
+        follow_up_cues = (
+            "them", "those", "these", "that", "it", "short", "describe",
+            "descriptions", "elaborate", "explain", "more", "second", "first",
+            "third", "details", "compare", "list",
+        )
+        lower = query.lower()
+        is_follow_up = word_count <= 9 or any(cue in lower for cue in follow_up_cues)
+        if not is_follow_up:
+            return query
+
+        prior_user_msgs = [
+            turn.content.strip()
+            for turn in history[-6:]
+            if turn.role == "user" and turn.content.strip()
+        ]
+        if not prior_user_msgs:
+            return query
+        return f"{prior_user_msgs[-1]} {query}"
+
     def answer_question(self, request: ChatRequest) -> ChatResponse:
-        """Retrieve scoped chunks and produce an organized, grounded, inline-cited answer."""
+        """Retrieve scoped chunks and produce a conversational, grounded, inline-cited answer."""
         scope_label = self._resolve_scope_label(
             category_filter=request.category_filter,
             note_id_filter=request.note_id_filter,
         )
 
-        query_embedding = self.embedding_service.embed_query(request.query)
+        retrieval_query = self._contextualize_retrieval_query(request.query, request.history)
+        query_embedding = self.embedding_service.embed_query(retrieval_query)
         raw_chunks = self.vector_repo.query_similar(
             query_embedding,
             top_k=max(self.top_k + 4, 12),
@@ -109,14 +135,14 @@ class ChatService:
 
         reranked = sorted(
             raw_chunks,
-            key=lambda c: _lexical_boost_score(request.query, c),
+            key=lambda c: _lexical_boost_score(retrieval_query, c),
             reverse=True,
         )
         # When scoped to a single note or holistic/counting query, retain all retrieved sections of top match
-        if request.note_id_filter or _is_holistic_or_count_query(request.query):
+        if request.note_id_filter or _is_holistic_or_count_query(retrieval_query):
             ordered_chunks = reranked[: max(self.top_k, 8)]
         else:
-            relevant = [c for c in reranked if _lexical_boost_score(request.query, c) >= 0.14]
+            relevant = [c for c in reranked if _lexical_boost_score(retrieval_query, c) >= 0.14]
             ordered_chunks = (relevant or reranked[:3])[: self.top_k]
 
         notes_map = self.note_repo.get_notes_by_ids([c.note_id for c in ordered_chunks])
@@ -151,12 +177,18 @@ class ChatService:
             f"Note Excerpts:\n{context_str}"
         )
 
+        history_payload = [
+            {"role": turn.role, "content": turn.content}
+            for turn in request.history[-8:]
+        ]
+
         if self.llm_client.is_configured():
             try:
                 answer = self.llm_client.generate_text(
                     system_prompt=GROUNDED_RAG_SYSTEM_PROMPT,
                     user_prompt=user_prompt,
-                    temperature=0.1,
+                    history=history_payload,
+                    temperature=0.2,
                     json_mode=False,
                 )
                 return ChatResponse(
@@ -166,10 +198,19 @@ class ChatService:
                     grounded=True,
                 )
             except LLMError as exc:
-                logger.warning("LLM chat generation failed; using grounded extractive fallback: %s", exc)
+                logger.error("LLM chat generation failed: %s", exc)
+                return ChatResponse(
+                    answer=(
+                        f"Unable to generate a conversational response from `{self.llm_client.settings.llm_provider}` "
+                        f"({exc}). Please verify your API key in `.env` and restart the server."
+                    ),
+                    sources=sources,
+                    scope_label=scope_label,
+                    grounded=False,
+                )
 
         fallback_answer = self._extractive_fallback(
-            query=request.query,
+            query=retrieval_query,
             chunks=ordered_chunks,
             sources=sources,
             is_scoped=bool(request.note_id_filter),

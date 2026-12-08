@@ -13,6 +13,7 @@ const state = {
   searchMode: "semantic",
   searchResults: null,
   chatScope: "all",
+  chatHistory: [],
   isChatMaximized: false,
   isSearching: false,
   isChatting: false,
@@ -673,6 +674,7 @@ async function submitChat(queryText) {
         query,
         category_filter: scope.category_filter,
         note_id_filter: scope.note_id_filter,
+        history: state.chatHistory.slice(-8),
       }),
     });
     loadingCard.remove();
@@ -685,6 +687,11 @@ async function submitChat(queryText) {
       return;
     }
     const data = await res.json();
+    state.chatHistory.push({ role: "user", content: query });
+    state.chatHistory.push({ role: "assistant", content: data.answer });
+    if (state.chatHistory.length > 16) {
+      state.chatHistory = state.chatHistory.slice(-16);
+    }
     appendChatMessage("assistant", data.answer, {
       sources: data.sources,
       scopeLabel: data.scope_label,
@@ -854,6 +861,7 @@ function bindEvents() {
 
   els.chatScopeSelect.addEventListener("change", () => {
     state.chatScope = els.chatScopeSelect.value;
+    state.chatHistory = [];
   });
 
   els.chatInput.addEventListener("input", autoSizeComposer);

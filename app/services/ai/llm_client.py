@@ -50,6 +50,7 @@ class LLMClient:
         system_prompt: str,
         user_prompt: str,
         *,
+        history: list[dict[str, str]] | None = None,
         temperature: float = 0.2,
         json_mode: bool = False,
         timeout: float = 30.0,
@@ -74,6 +75,7 @@ class LLMClient:
                     return self._call_groq(
                         system_prompt=system_prompt,
                         user_prompt=user_prompt,
+                        history=history,
                         temperature=temperature,
                         json_mode=json_mode,
                         timeout=timeout,
@@ -82,6 +84,7 @@ class LLMClient:
                     return self._call_gemini(
                         system_prompt=system_prompt,
                         user_prompt=user_prompt,
+                        history=history,
                         temperature=temperature,
                         json_mode=json_mode,
                         timeout=timeout,
@@ -119,37 +122,52 @@ class LLMClient:
         *,
         system_prompt: str,
         user_prompt: str,
+        history: list[dict[str, str]] | None = None,
         temperature: float,
         json_mode: bool,
         timeout: float,
     ) -> str:
-        try:
-            client = Groq(api_key=self.settings.groq_api_key, timeout=timeout)
-            kwargs: dict = {
-                "model": self.settings.groq_model,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                "temperature": temperature,
-            }
-            if json_mode:
-                kwargs["response_format"] = {"type": "json_object"}
-            completion = client.chat.completions.create(**kwargs)
-            content = completion.choices[0].message.content
-            if not content:
-                raise LLMError("Groq returned an empty completion.")
-            return content.strip()
-        except LLMError:
-            raise
-        except Exception as exc:
-            raise LLMError(f"Groq API request failed: {exc}") from exc
+        messages: list[dict[str, str]] = [{"role": "system", "content": system_prompt}]
+        if history:
+            for turn in history[-8:]:
+                role = turn.get("role", "user")
+                content = (turn.get("content") or "").strip()
+                if role in {"user", "assistant"} and content:
+                    messages.append({"role": role, "content": content})
+        messages.append({"role": "user", "content": user_prompt})
+
+        models_to_try = [self.settings.groq_model]
+        if self.settings.groq_model != "llama-3.1-8b-instant":
+            models_to_try.append("llama-3.1-8b-instant")
+
+        client = Groq(api_key=self.settings.groq_api_key, timeout=timeout)
+        last_exc: Exception | None = None
+        for model_name in models_to_try:
+            try:
+                kwargs: dict = {
+                    "model": model_name,
+                    "messages": messages,
+                    "temperature": temperature,
+                }
+                if json_mode:
+                    kwargs["response_format"] = {"type": "json_object"}
+                completion = client.chat.completions.create(**kwargs)
+                content = completion.choices[0].message.content
+                if not content:
+                    raise LLMError(f"Groq model '{model_name}' returned an empty completion.")
+                return content.strip()
+            except Exception as exc:
+                logger.warning("Groq model '%s' failed: %s", model_name, exc)
+                last_exc = exc
+
+        raise LLMError(f"Groq API request failed: {last_exc}") from last_exc
 
     def _call_gemini(
         self,
         *,
         system_prompt: str,
         user_prompt: str,
+        history: list[dict[str, str]] | None = None,
         temperature: float,
         json_mode: bool,
         timeout: float,
@@ -162,9 +180,18 @@ class LLMClient:
         if json_mode:
             generation_config["responseMimeType"] = "application/json"
 
+        contents: list[dict] = []
+        if history:
+            for turn in history[-8:]:
+                role = "model" if turn.get("role") == "assistant" else "user"
+                content = (turn.get("content") or "").strip()
+                if content:
+                    contents.append({"role": role, "parts": [{"text": content}]})
+        contents.append({"role": "user", "parts": [{"text": user_prompt}]})
+
         payload = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
-            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "contents": contents,
             "generationConfig": generation_config,
         }
         try:

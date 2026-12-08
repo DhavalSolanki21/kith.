@@ -33,11 +33,19 @@ class FakeLLMClient(LLMClient):
         system_prompt: str,
         user_prompt: str,
         *,
+        history: list[dict[str, str]] | None = None,
         temperature: float = 0.2,
         json_mode: bool = False,
         timeout: float = 30.0,
     ) -> str:
-        self.calls.append({"system": system_prompt, "user": user_prompt, "json_mode": json_mode})
+        self.calls.append(
+            {
+                "system": system_prompt,
+                "user": user_prompt,
+                "history": history or [],
+                "json_mode": json_mode,
+            }
+        )
         note_section = user_prompt.split("Note title:", 1)[-1] if "Note title:" in user_prompt else user_prompt
         lower = note_section.lower()
 

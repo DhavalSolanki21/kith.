@@ -160,12 +160,20 @@ class SearchResponse(BaseModel):
     results: list[SearchResultItem]
 
 
+class ChatHistoryTurn(BaseModel):
+    """Single conversation turn passed for multi-turn RAG context."""
+
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=4000)
+
+
 class ChatRequest(BaseModel):
     """Request payload for POST /api/chat."""
 
     query: str = Field(..., min_length=1, max_length=2000)
     category_filter: str | None = Field(default=None, max_length=120)
     note_id_filter: str | None = Field(default=None, max_length=64)
+    history: list[ChatHistoryTurn] = Field(default_factory=list, max_length=16)
 
     @field_validator("query")
     @classmethod
