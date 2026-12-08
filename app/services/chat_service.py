@@ -13,7 +13,7 @@ from app.services.ai.llm_client import LLMClient, LLMError
 logger = logging.getLogger(__name__)
 
 
-def _format_snippet(text: str, *, section: str = "", max_chars: int = 600) -> str:
+def _format_snippet(text: str, *, section: str = "", max_chars: int = 320) -> str:
     cleaned = re.sub(r"(?m)^#{1,6}\s+", "", text)
     if section:
         cleaned = re.sub(rf"^\s*{re.escape(section)}\s*", "", cleaned, count=1)
@@ -21,6 +21,16 @@ def _format_snippet(text: str, *, section: str = "", max_chars: int = 600) -> st
     if len(collapsed) <= max_chars:
         return collapsed
     return collapsed[: max_chars - 1].rstrip() + "…"
+
+
+def _format_full_section_text(text: str, *, section: str = "", max_chars: int = 1800) -> str:
+    """Clean Markdown heading noise while preserving full readable lines for fallback answers."""
+    cleaned = re.sub(r"(?m)^#{1,6}\s+", "", text).strip()
+    if section:
+        cleaned = re.sub(rf"^\s*{re.escape(section)}\s*", "", cleaned, count=1).strip()
+    if len(cleaned) <= max_chars:
+        return cleaned
+    return cleaned[: max_chars - 1].rstrip() + "…"
 
 
 def _is_holistic_or_count_query(query: str) -> bool:
@@ -159,6 +169,7 @@ class ChatService:
                 logger.warning("LLM chat generation failed; using grounded extractive fallback: %s", exc)
 
         fallback_answer = self._extractive_fallback(
+            query=request.query,
             chunks=ordered_chunks,
             sources=sources,
             is_scoped=bool(request.note_id_filter),
@@ -188,6 +199,7 @@ class ChatService:
     @staticmethod
     def _extractive_fallback(
         *,
+        query: str,
         chunks: list[RetrievedChunk],
         sources: list[ChatSource],
         is_scoped: bool = False,
@@ -199,7 +211,16 @@ class ChatService:
                 f"with confidence (highest match: {top_sim:.2f})."
             )
 
+        query_terms = {t.lower() for t in re.findall(r"[A-Za-z0-9]{3,}", query)}
+        section_matched = [
+            (chunk, src)
+            for chunk, src in zip(chunks, sources)
+            if any(t in src.section.lower() for t in query_terms)
+        ]
+
+        selected_pairs = section_matched if section_matched else list(zip(chunks, sources))[:3]
         lines = []
-        for source in sources[:4]:
-            lines.append(f"- **{source.section}** — {source.snippet} [{source.index}]")
-        return "\n".join(lines)
+        for chunk, source in selected_pairs:
+            body = _format_full_section_text(chunk.text, section=source.section)
+            lines.append(f"### {source.section} [{source.index}]\n{body}")
+        return "\n\n".join(lines)
