@@ -9,7 +9,7 @@
 ---
 
 ## Task 1: Project Scaffold, Configuration & Dependencies
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Relevant Global Skill**: `None (Python/FastAPI project setup — no matching skill in ~/.gemini/config/skills/)`
 - **Objective**: Establish the 3-tier Python package skeleton, dependency manifest (`requirements.txt`), environment configuration (`app/core/config.py`, `.env.example`, `.gitignore`), and install any missing runtime packages (`chromadb`).
 - **Files to Create / Update**:

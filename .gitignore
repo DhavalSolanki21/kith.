@@ -1,0 +1,24 @@
+# Environment & Secrets
+.env
+.env.local
+
+# Python caches & virtualenvs
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# Local runtime data (SQLite + ChromaDB)
+data/
+*.db
+*.sqlite3
+
+# OS / Editor / GSD temporary artifacts
+.DS_Store
+Thumbs.db
+.taste-skill/
+shots/
