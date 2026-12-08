@@ -16,3 +16,4 @@ Initialized: 2026-12-08
 - [Verify] Independent GSD /verify passed (6/6 must-haves verified in .gsd/phases/1/VERIFICATION.md; 11/11 pytest tests passing).
 - [Task 10] Moved UI into dedicated frontend/ directory, stripped redundant copy, added Chat Maximize/Restore toggle, and ensured explicit References rendering after every RAG response (Playwright check passed: 0 errors, 0 overflow at 1440px and 390px).
 - [Task 11] Added ChromaDB persistent/http settings, VectorRepository.from_settings & ping(), /api/health connection checks, Dockerfile, .dockerignore, docker-compose.yml, updated .gitignore and README.md; 11/11 pytest passing; configured git main branch and origin remote.
+- [Verify-Final] Final GSD /verify passed (8/8 must-haves verified in .gsd/phases/1/VERIFICATION.md; pushed to origin/main).

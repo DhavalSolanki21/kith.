@@ -1,19 +1,20 @@
 ---
 phase: 1
-verified: 2026-12-08T15:27:00Z
+verified: 2026-12-08T16:09:58Z
 status: passed
-score: 6/6 must-haves verified
-is_re_verification: false
+score: 8/8 must-haves verified
+is_re_verification: true
 ---
 
-# Phase 1 Verification Report
+# Phase 1 Verification Report (Tasks 1–11)
 
 ## Summary
 
-- **Verdict:** `PASS` (**6/6** must-haves verified)
-- **Automated Test Suite (`python -m pytest -v`):** `11 passed` (`0` failed, `0` skipped)
-- **Live Browser & UI Check (Playwright Chromium):** `0` console errors, `0` page errors, `0` horizontal overflow (`1440px` desktop & `390px` mobile)
-- **Stub / UI Anti-Pattern Scan:** `0` TODO/FIXME/stub hits, `0` sparkles/AI clichés, `0` gradients, `0` drop shadows
+- **Verdict:** `PASS` (**8/8** must-haves verified)
+- **Automated Test Suite (`python -m pytest -v`):** `11 passed` (`0` failed, `0` skipped, `1` Starlette `httpx` deprecation warning in `1.76s`)
+- **Frontend Separation & UI Verification (Playwright Chromium):** `0` console errors, `0` page errors, `0` HTTP `>= 400` app responses, `0` horizontal overflow at `1440px` desktop and `390px` mobile (both split and Chat Maximize modes)
+- **Stub / UI Anti-Pattern Scan:** `0` `TODO`/`FIXME`/`XXX`/`HACK`/`PLACEHOLDER`/`NotImplementedError` hits, `0` sparkles/AI clichés, `0` CSS gradients, `0` drop shadows
+- **Git & Remote State:** Branch `main` up to date with `origin/main` (`https://github.com/DhavalSolanki21/kith..git`), `nothing to commit, working tree clean` prior to writing this verification report
 
 ---
 
@@ -23,12 +24,14 @@ is_re_verification: false
 
 | Truth | Status | Evidence |
 |---|---|---|
-| 3-tier backend (`app/api/` -> `app/services/` -> `app/repositories/` + `app/db/`) isolates config & secrets | ✓ VERIFIED | AST import inspection across all `app/**/*.py`; `Settings(BaseSettings)` in `app/core/config.py`; `.env` absent (`Test-Path .env` -> `False`) and ignored in `.gitignore`; all `.env.example` vars aligned. |
-| SQLite (`categories`, `notes`) + ChromaDB (`kith_notes`, cosine) + `all-MiniLM-L6-v2` + `~400`/`50` section-aware chunking | ✓ VERIFIED | `app/db/models.py`, `app/db/database.py` (WAL + FK), `app/services/text_extractor.py`, `app/services/chunking_service.py`, `app/services/embedding_service.py` (384-dim), `app/repositories/vector_repository.py`; `tests/test_chunking_and_vectors.py` (`3/3` passed). |
+| 3-tier Python backend (`app/api/` -> `app/services/` -> `app/repositories/` + `app/db/`) isolates config & secrets | ✓ VERIFIED | AST import audit across `app/**/*.py` (`AST_VIOLATIONS: []`); all 19 `.env.example` keys match `Settings(BaseSettings)` fields in `app/core/config.py` (`MISSING_IN_SETTINGS: []`); `.env` absent (`Test-Path .env` -> `False`) and ignored in `.gitignore`. |
+| SQLite (`categories`, `notes`) + ChromaDB (`kith_notes`, cosine) + `all-MiniLM-L6-v2` + `~400`/`50` section-aware chunking | ✓ VERIFIED | `app/db/models.py`, `app/db/database.py` (WAL + FK pragmas), `app/services/text_extractor.py`, `app/services/chunking_service.py`, `app/services/embedding_service.py`, `app/repositories/vector_repository.py`; `tests/test_chunking_and_vectors.py` (`3/3` passed). |
 | Groq/Gemini `LLMClient`, `NoteMetadataExtraction` validation, category consolidation & graceful fallback | ✓ VERIFIED | `app/services/llm_client.py`, `app/schemas/note.py`, `app/services/metadata_service.py`, `app/repositories/note_repository.py`; `tests/test_metadata_and_categories.py` (`4/4` passed). |
-| All FastAPI routes (`/`, `/api/health`, `/api/notes/*`, `/api/search`, `/api/chat`) + `seed_notes/` auto-seeding work end-to-end | ✓ VERIFIED | Fresh empty temp-DB `TestClient` startup seeded `5` notes (`17` chunks, `3` folders); `TestClient` checks passed on all routes (`200`/`201`/`400`/`404`); `tests/test_api_integration.py` (`4/4` passed). |
-| Warm Paper UI (`index.html`, `styles.css`, `app.js`) meets palette, layout, zero clichés/gradients/drop-shadows, & interactive flows | ✓ VERIFIED | Static scan + Playwright Chromium metrics (`#F7F6F2`, `#FDFCFA`, `#1C1B18`, `#3D6B59`, `14px`/`1.6`, `52px` topbar, `0.64`/`0.36` split, 4-column tree, search toggle, RAG `[1]` citations, `620px` Reader Drawer, 4-stage Ingest, `390px` mobile). |
-| `README.md` documents architecture/setup/tests & full `pytest` suite passes cleanly | ✓ VERIFIED | `README.md` verified; `python -m pytest -v` exited `0` (`11 passed, 1 warning in 1.65s`). |
+| All FastAPI routes (`/`, `/api/health`, `/api/notes/*`, `/api/search`, `/api/chat`) + `seed_notes/` auto-seeding work end-to-end | ✓ VERIFIED | `uvicorn app.main:app` boot confirmed (`INFO: Application startup complete.`); empty temp DB `TestClient` startup seeded `5` notes (`17` chunks); `tests/test_api_integration.py` (`4/4` passed) plus live route checks via Playwright ASGI bridge. |
+| Separated `frontend/` UI serves Warm Paper theme, Chat Maximize/Restore toggle (`Escape`), and explicit `References` block on RAG responses | ✓ VERIFIED | `Test-Path app/templates` & `Test-Path app/static` -> `False`; `frontend/` assets served at `/` and `/static/*`; Playwright verified `#F7F6F2`/`#FDFCFA`/`#1C1B18`/`#3D6B59`, `52px` topbar, `0.64`/`0.36` split, `4 chunks` bottom strip (`Auto-tagged` removed), `is-chat-maximized` (`820px` chat width, `Escape` restore), `References` block (`01 § 2 Grounded generation · Retrieval-augmented generation.md 0.46 ↗`), `620px` Reader Drawer, 4-stage Ingest, and `390px` mobile with `0` overflow. |
+| Configurable ChromaDB `persistent`/`http` mode, `/api/health` diagnostics, and containerization (`Dockerfile`, `.dockerignore`, `docker-compose.yml`) | ✓ VERIFIED | `Settings` & `VectorRepository.from_settings`/`ping` tested for `persistent` defaults and `http` client wiring (`host=chromadb`, `port=8000`, `ssl=True`, `l2`); `/api/health` returned `status: ok` when healthy and `status: degraded` (`chromadb.status: error`) on simulated ping failure; `docker-compose.yml` parsed via `yaml.safe_load` (`services: ['chromadb', 'kith']`, `volumes: ['chroma_data', 'app_data']`) and `Dockerfile` verified. |
+| `README.md` and full `pytest` suite (`tests/`) pass cleanly | ✓ VERIFIED | `README.md` documents `frontend/` + `app/` architecture, `.env` vars, local `uvicorn` run, Docker Compose `http` mode, tests, and production scalability checklist; `python -m pytest -v` exited `0` (`11 passed` in `1.76s`). |
+| Git repository configured on `main` with `origin` pointing to `https://github.com/DhavalSolanki21/kith..git` and clean working tree | ✓ VERIFIED | `git branch -vv` -> `* main 64424c2 [origin/main]`; `git remote -v` -> `origin https://github.com/DhavalSolanki21/kith..git (fetch/push)`; `git status` -> `nothing to commit, working tree clean` before writing this file. |
 
 ### Artifacts
 
@@ -42,18 +45,20 @@ is_re_verification: false
 | `app/services/text_extractor.py`, `app/services/chunking_service.py`, `app/services/embedding_service.py` | ✓ | ✓ | ✓ |
 | `app/services/ingestion_service.py`, `app/services/search_service.py`, `app/services/chat_service.py`, `app/services/seed_service.py` | ✓ | ✓ | ✓ |
 | `app/api/deps.py`, `app/api/pages.py`, `app/api/notes.py`, `app/api/search.py`, `app/api/chat.py`, `app/main.py` | ✓ | ✓ | ✓ |
-| `app/templates/index.html`, `app/static/css/styles.css`, `app/static/js/app.js` | ✓ | ✓ | ✓ |
-| `seed_notes/` (5 Markdown files), `README.md`, `tests/` (4 files) | ✓ | ✓ | ✓ |
+| `frontend/templates/index.html`, `frontend/static/css/styles.css`, `frontend/static/js/app.js` | ✓ | ✓ | ✓ |
+| `Dockerfile`, `.dockerignore`, `docker-compose.yml`, `README.md` | ✓ | ✓ | ✓ |
+| `seed_notes/` (5 Markdown files), `tests/` (4 files), `PRD.md`, `SPEC.md`, `progress.txt` | ✓ | ✓ | ✓ |
 
 ### Key Links
 
 | From | To | Via | Status |
 |---|---|---|---|
-| `app/main.py` lifespan | `seed_workspace_if_empty` -> `IngestionService` | Empty SQLite check (`note_repo.count_notes() == 0`) | ✓ WIRED |
-| `app/api/notes.py` | `IngestionService` -> `NoteRepository` & `VectorRepository` | `Depends(get_ingestion_service)` | ✓ WIRED |
-| `app/api/search.py` | `SearchService` -> `EmbeddingService` / `VectorRepository` / `NoteRepository` | `Depends(get_search_service)` | ✓ WIRED |
-| `app/api/chat.py` | `ChatService` -> `VectorRepository` (`where` filter) & `LLMClient` | `Depends(get_chat_service)` | ✓ WIRED |
-| `app/static/js/app.js` | `/api/notes/*`, `/api/search`, `/api/chat` | `fetch(...)` event handlers & DOM renderers | ✓ WIRED |
+| `app/api/pages.py` & `app/main.py` | `frontend/templates/index.html` & `frontend/static/` | `Jinja2Templates` & `StaticFiles` mount at `/static` | ✓ WIRED |
+| `app/core/config.py` (`Settings`) | `app/repositories/vector_repository.py` (`VectorRepository.from_settings`) | `app/api/deps.py` (`get_vector_repository`) | ✓ WIRED |
+| `app/main.py` (`/api/health`) | SQLite (`SELECT 1`), ChromaDB (`vector_repo.ping()`), `LLMClient.is_configured()` | `Depends(get_note_repository)`, `Depends(get_vector_repository)` | ✓ WIRED |
+| `frontend/static/js/app.js` (`#chat-maximize-btn`, `Escape`) | `#view-library.is-chat-maximized` | `setChatMaximized()` & `document` `keydown` handler | ✓ WIRED |
+| `frontend/static/js/app.js` (`appendChatMessage`) | `/api/chat` response (`sources`, `answer`) | `.sources-box` (`References`) + clickable `.cite-badge` / `.source-item` -> `openNoteDrawer` | ✓ WIRED |
+| `docker-compose.yml` (`kith` service) | `chromadb` service (`chromadb/chroma:0.5.20`) | `CHROMA_MODE=http`, `CHROMA_HOST=chromadb`, `CHROMA_PORT=8000` | ✓ WIRED |
 
 ---
 
@@ -77,61 +82,66 @@ tests/test_metadata_and_categories.py::test_category_consolidation_reuses_semant
 tests/test_metadata_and_categories.py::test_metadata_service_uses_llm_and_consolidates_category PASSED [ 90%]
 tests/test_metadata_and_categories.py::test_metadata_service_falls_back_cleanly_on_llm_error PASSED [100%]
 
-======================== 11 passed, 1 warning in 1.65s ========================
+======================== 11 passed, 1 warning in 1.76s ========================
 ```
 
-### 2. Endpoint & Startup Seeding Verification (`TestClient`)
-- Workspace `app.main.app` (`TestClient`):
-  - `GET /api/health` -> `200 {'status': 'ok', 'app': 'kith.', 'indexed_notes': 5, 'indexed_chunks': 17, 'llm_provider': 'groq', 'llm_configured': False}`
-  - `GET /` -> `200` (HTML length `16402`, contains `kith.`)
-  - `GET /api/notes/tree` -> `200` (`total_notes: 5`, `total_cats: 3`, folders: `[('AI & Machine Learning', 2), ('Python Engineering', 2), ('Ideas & Reading', 1)]`)
-  - `GET /api/search?q=HNSW+cosine+similarity&mode=semantic` -> `200` (`5` results, top: `('Vector embeddings and HNSW', 0.46)`, `('Retrieval-augmented generation', 0.28)`)
-  - `GET /api/search?q=WAL&mode=keyword` -> `200` (`1` result: `['SQLAlchemy session lifecycle']`)
-  - `POST /api/chat` (unfiltered) -> `200`, `scope: All notes`, `sources: 5`, grounded inline `[1]` answer
-  - `POST /api/chat` (`category_filter="AI & Machine Learning"`) -> `200`, `scope: AI & Machine Learning`, `sources: 5`
-  - `POST /api/chat` (`category_filter="Nonexistent Category XYZ"`) -> `200`, `sources: []`, grounded insufficient-context message
-- Fresh empty temp directory (`SEED_ON_STARTUP=true`) `TestClient` lifecycle:
-  - Auto-seeded `5` starter notes (`17` chunks) from `seed_notes/`
-  - `GET /api/notes/tree?sort=title_asc` -> `200` (`['AI & Machine Learning', 'Ideas & Reading', 'Python Engineering']`)
-  - `POST /api/notes/create` -> `201` (`category: Botany Lab`, `chunk_count: 2`)
-  - `POST /api/notes/upload` (`.txt`) -> `201` (`file_type: txt`); (`.exe`) -> `400` (`Unsupported file type '.exe'. Supported types: .md, .txt, .pdf.`)
-  - `POST /api/chat` (`note_id_filter`) -> `200` (`2` sources, `scope_label: Unique Quantum Garden.md`)
-  - `POST /api/notes/{id}/reindex` -> `200` (`status: Indexed`)
-  - `DELETE /api/notes/{id}` -> `200` (`{'deleted': True, ...}`), subsequent `GET /api/notes/{id}` -> `404`
-- Live `uvicorn app.main:app` subprocess boot confirmed: `INFO: Application startup complete.` and `INFO: Uvicorn running on http://127.0.0.1:63648`.
+### 2. Frontend Separation, ChromaDB Config, `/api/health` & Docker Config Verification
+- **Directory Separation & Secret Isolation:**
+  - `Test-Path app/templates` -> `False`; `Test-Path app/static` -> `False`
+  - `Test-Path frontend/templates/index.html` -> `True`; `Test-Path frontend/static/css/styles.css` -> `True`; `Test-Path frontend/static/js/app.js` -> `True`
+  - `Test-Path .env` -> `False`
+- **AST 3-Tier & `.env.example` Alignment:**
+  - `AST_VIOLATIONS: []` across all `app/**/*.py`
+  - `ENV_EXAMPLE_KEYS` (19 keys including `chroma_mode`, `chroma_persist_dir`, `chroma_host`, `chroma_port`, `chroma_ssl`, `chroma_collection`, `chroma_distance_metric`, `chroma_anonymized_telemetry`): `MISSING_IN_SETTINGS: []`
+- **ChromaDB `http` Mode Configuration (`VectorRepository.from_settings` with patched `chromadb.HttpClient`):**
+  - `HTTP_CONFIG_CAPTURED: {'host': 'chromadb', 'port': 8000, 'ssl': True, 'telemetry': True, 'collection': 'prod_notes', 'metadata': {'hnsw:space': 'l2'}}`
+  - `ping()` verified `True` on heartbeat/count success and `False` when both raise.
+- **`/api/health` Diagnostics (`TestClient` on isolated temp DB + ChromaDB with `SEED_ON_STARTUP=true`):**
+  - Healthy: `{'status': 'ok', 'app': 'kith.', 'environment': 'development', 'database': 'ok', 'chromadb': {'status': 'ok', 'mode': 'persistent', 'collection': 'kith_notes', 'metric': 'cosine', 'chunks': 17}, 'indexed_notes': 5, 'indexed_chunks': 17, 'llm_provider': 'groq', 'llm_configured': False}`
+  - Degraded (`ping()` patched to `False`): `{'status': 'degraded', 'app': 'kith.', 'environment': 'development', 'database': 'ok', 'chromadb': {'status': 'error', 'mode': 'persistent', 'collection': 'kith_notes', 'metric': 'cosine', 'chunks': 0}, 'indexed_notes': 5, 'indexed_chunks': 0, 'llm_provider': 'groq', 'llm_configured': False}`
+- **Docker Config Parse Check:**
+  - `DOCKER_CONFIGS_OK: {'services': ['chromadb', 'kith'], 'volumes': ['chroma_data', 'app_data']}`
+  - `Dockerfile` copies `app`, `frontend`, `seed_notes`, `.env.example`, runs as non-root `appuser`, defines `HEALTHCHECK` on `/api/health`, and launches `uvicorn app.main:app --host 0.0.0.0 --port 8000`.
 
-### 3. UI Tokens, Anti-Pattern Scan & Chromium Browser Check
-- PowerShell `Select-String` scan across `app/`, `tests/`, `seed_notes/`, `README.md`:
-  - Zero `TODO`, `FIXME`, `XXX`, `HACK`, `PLACEHOLDER`, `NotImplementedError`, `coming soon`, `lorem ipsum`.
-  - Zero `✨`/`sparkle`, zero `linear-gradient`/`radial-gradient`/`conic-gradient`, zero `purple`/`lavender`.
-  - Only `box-shadow` match is `app/static/css/styles.css:537` (`box-shadow: inset 3px 0 0 var(--accent);`, a zero-blur inset active-row indicator, not a drop shadow).
-- Playwright Chromium (`TestClient` ASGI route bridge) computed verification:
-  - Desktop `1440x900`: `bodyBg: rgb(247, 246, 242)` (`#F7F6F2`), `bodyColor: rgb(28, 27, 24)` (`#1C1B18`), `bodyFontSize: 14px`, `bodyLineHeight: 22.4px` (`1.6`), `topbarBg: rgb(253, 252, 250)` (`#FDFCFA`), `topbarHeight: 52`, `dotColor: rgb(61, 107, 89)` (`#3D6B59`), `leftRatio: 0.64`, `rightRatio: 0.36`, `columns: ['Name', 'Topic', 'Updated', 'Status']`, `overflowX: False`, `notesCount: '5'`, `indexedLabel: '5 indexed'`, `stripMeta: '4 chunks · Auto-tagged · Summary'`.
-  - Search & Toggle: `Semantic search for "HNSW" — 5 matches` -> toggled to `Keyword search for "HNSW" — 1 match`.
-  - RAG Chat & Reader Drawer: `citations: 3`, `sources: 5`, `firstSource: 01 § 2 Grounded generation · Retrieval-augmented generation.md 0.46 ↗`; clicking `[1]` opened `Retrieval-augmented generation` drawer (`left: 820, right: 1440, width: 620, height: 900`).
-  - Ingest View: Created note via form -> `4` done pipeline stages, result card displayed (`Playwright Live Verification Note (Playwright Live Verification Note.md)`).
-  - Mobile `390x844`: `overflowX: False`, `scrollWidth: 390`, `innerWidth: 390`.
-  - `CONSOLE_ERRORS: []`, `PAGE_ERRORS: []`.
+### 3. `uvicorn` Boot, Anti-Pattern Scan & Playwright Chromium UI Check
+- **Anti-Pattern Scan (`Select-String` across `app`, `frontend`, `tests`, `seed_notes`, `README.md`, `Dockerfile`, `docker-compose.yml`):**
+  - Zero `TODO`, `FIXME`, `XXX`, `HACK`, `PLACEHOLDER`, `NotImplementedError`, `coming soon`, `lorem ipsum`, `sparkle`, `linear-gradient`, `radial-gradient`, `conic-gradient`, `purple`, `lavender`.
+  - Only `box-shadow` occurrence: `frontend/static/css/styles.css:559` (`box-shadow: inset 2.5px 0 0 var(--accent);`, a zero-blur inset selection indicator).
+- **`uvicorn` Subprocess Boot:**
+  - `INFO: Started server process [24752]` -> `INFO: Waiting for application startup.` -> `INFO: Application startup complete.`
+- **Playwright Chromium (`TestClient` ASGI route bridge) Results:**
+  - Desktop `1440x900`: `bodyBg: rgb(247, 246, 242)`, `bodyColor: rgb(28, 27, 24)`, `bodyFontSize: 14px`, `bodyLineHeight: 22.4px`, `topbarHeight: 52`, `topbarBg: rgb(253, 252, 250)`, `dotColor: rgb(61, 107, 89)`, `leftRatio: 0.64`, `rightRatio: 0.36`, `headers: ['Name', 'Topic', 'Updated', 'Status']`, `overflowX: False`, `notesCount: '5'`, `indexedCount: '5 indexed'`, `stripMeta: '4 chunks'`, `hasAutoTaggedText: False`.
+  - Chat Maximize & `Escape`: `CHAT_MAXIMIZED_STATE: {'hasClass': True, 'ariaPressed': 'true', 'title': 'Restore split view', 'leftDisplay': 'none', 'chatInnerWidth': 820, 'overflowX': False}` -> `Escape` -> `CHAT_RESTORED_BY_ESC: {'hasClass': False, 'ariaPressed': 'false', 'leftDisplay': 'flex'}`.
+  - Search Mode Toggle: `'Semantic · "HNSW" (5)'` -> `'Keyword · "HNSW" (1)'`.
+  - RAG Citations & References: `{'label': 'References', 'sourcesCount': 5, 'firstSource': '01 § 2 Grounded generation · Retrieval-augmented generation.md 0.46 ↗', 'cites': 3}`; clicking `.source-item` and `.cite-badge` opened `#reader-drawer.is-open` (`width: 620`).
+  - Ingest Pipeline: created `"Playwright Verify Note"` -> `doneStages: 4`, result card `"Playwright Verify Note (Playwright Verify Note.md)"`.
+  - Mobile `390x844`: `overflowX: False` (`scrollWidth: 390`, `innerWidth: 390`), `MOBILE_MAX_OVERFLOW: False`.
+  - `CONSOLE_ERRORS: []`, `PAGE_ERRORS: []`, `BAD_RESPONSES: []`.
+
+### 4. Git Status, Branch & Remote
+- `git branch -vv`: `* main 64424c2 [origin/main] chore(prod): add ChromaDB client/server config, Docker setup, health checks, and gitignore`
+- `git remote -v`: `origin https://github.com/DhavalSolanki21/kith..git` (`fetch` & `push`)
+- `git status`: `nothing to commit, working tree clean` (prior to updating `.gsd/phases/1/VERIFICATION.md`).
 
 ---
 
 ## Anti-Patterns / Architectural Observations
 
-- ℹ️ Info (Non-blocking): `app/api/notes.py` (`get_note_detail`) and `app/main.py` (`health_check`) inject `NoteRepository`/`VectorRepository` directly for simple read/count lookups instead of routing through a service wrapper. No SQL or ChromaDB queries exist in `app/api/`.
-- ℹ️ Info (Non-blocking): `app/repositories/vector_repository.py` imports the `TextChunk` dataclass type from `app.services.chunking_service`.
-- ℹ️ Info (Non-blocking): `.send-btn svg` in `app/templates/index.html` uses `stroke-width="1.75"`, while all other UI icons use `stroke-width="1.5"`.
+- ℹ️ Info (Non-blocking): `.gsd/ROADMAP.md` line 4 still reads `Complete (Tasks 1–9 implemented)` and `SPEC.md` section 4.1 directory listing omits `metadata_service.py` (which exists and is wired), though both are documentation-only discrepancies.
+- ℹ️ Info (Non-blocking): `docker-compose.yml` specifies `env_file: - .env` on the `kith` service; users running `docker compose up --build` on a fresh clone must first run `cp .env.example .env` as documented in `README.md`.
+- ℹ️ Info (Non-blocking): `app/api/notes.py` (`get_note_detail`) and `app/main.py` (`health_check`) inject `NoteRepository`/`VectorRepository` directly for read/ping checks, and `app/repositories/vector_repository.py` imports the `TextChunk` dataclass type from `app/services/chunking_service.py`.
 
 ---
 
 ## Human Verification Notes
 
-### 1. Live External LLM Provider Smoke Check (Optional)
-- **Test:** Copy `.env.example` to `.env`, set `GROQ_API_KEY` or `GEMINI_API_KEY`, run `uvicorn app.main:app --reload`, ingest a note, and ask a question in the RAG pane.
-- **Expected:** Metadata extraction and cited `[N]` chat answers come from the configured upstream Groq/Gemini model rather than deterministic offline fallback.
-- **Why human:** No live API credentials are present in the workspace environment (`.env` is absent/gitignored).
+### 1. Live Docker Compose & External LLM Provider Check (Optional)
+- **Test:** Run `cp .env.example .env`, optionally add `GROQ_API_KEY` or `GEMINI_API_KEY`, and run `docker compose up --build` (or `uvicorn app.main:app --reload` locally). Query `http://127.0.0.1:8000/api/health` and ask a RAG question in the UI.
+- **Expected:** `chromadb` container serves over HTTP (`chromadb.mode == "http"` in `/api/health`), and configured LLM responses cite `[1]` inline and conclude with `References:`.
+- **Why human:** `docker` CLI is not installed in the verification host environment and no live LLM API keys (`.env`) exist in the workspace.
 
 ---
 
 ## Verdict
 
-Phase 1 meets all 6 must-haves defined in `.gsd/ROADMAP.md`, `SPEC.md`, `.gsd/SPEC.md`, and `PRD.md` with empirical test, API, startup seeding, static scan, and Chromium UI evidence. **Status: PASS.**
+The updated `kith.` implementation (Tasks 1–11) satisfies all requirements across `SPEC.md`, `PRD.md`, and `.gsd/ROADMAP.md` with empirical `pytest`, backend/health, ChromaDB config, `uvicorn` boot, Playwright Chromium UI, and git evidence. **Status: PASS.**
