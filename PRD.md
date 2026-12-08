@@ -75,7 +75,7 @@
 ---
 
 ## Task 5: Note Ingestion Pipeline & Semantic/Keyword Search Services
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Relevant Global Skill**: `None (Python/RAG ingestion & search services — no matching skill in ~/.gemini/config/skills/)`
 - **Objective**: Wire extraction, LLM structured classification, chunking, embedding, ChromaDB upsert, and SQLite persistence into `IngestionService`, and implement hybrid Semantic/Keyword search in `SearchService`.
 - **Files to Create**:

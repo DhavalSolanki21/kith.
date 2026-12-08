@@ -7,3 +7,4 @@ Initialized: 2026-12-08
 - [Task 2] Implemented app/db/database.py, app/db/models.py, app/schemas/note.py, and app/repositories/note_repository.py (CRUD, category consolidation, tree grouping, and keyword fallback verified via in-memory SQLite).
 - [Task 3] Implemented app/services/llm_client.py, app/services/metadata_service.py, and tests/test_metadata_and_categories.py (4/4 pytest tests passing).
 - [Task 4] Implemented text_extractor.py, chunking_service.py, embedding_service.py (all-MiniLM-L6-v2), vector_repository.py (ChromaDB), and tests/test_chunking_and_vectors.py (3/3 pytest tests passing).
+- [Task 5] Implemented ingestion_service.py and search_service.py (ingest_file, create_note, reindex_note, delete_note, get_tree, semantic & keyword search verified).
