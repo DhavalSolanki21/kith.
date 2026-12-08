@@ -36,12 +36,14 @@ class LLMClient:
         self.settings = settings or get_settings()
 
     def is_configured(self) -> bool:
-        """Return True if the active LLM provider has a non-empty API key."""
-        if self.settings.llm_provider == "groq":
-            return bool(self.settings.groq_api_key and self.settings.groq_api_key.strip())
-        if self.settings.llm_provider == "gemini":
-            return bool(self.settings.gemini_api_key and self.settings.gemini_api_key.strip())
-        return False
+        """Return True if at least one LLM provider has a non-empty API key."""
+        return self._has_groq_key() or self._has_gemini_key()
+
+    def _has_groq_key(self) -> bool:
+        return bool(self.settings.groq_api_key and self.settings.groq_api_key.strip())
+
+    def _has_gemini_key(self) -> bool:
+        return bool(self.settings.gemini_api_key and self.settings.gemini_api_key.strip())
 
     def generate_text(
         self,
@@ -52,29 +54,43 @@ class LLMClient:
         json_mode: bool = False,
         timeout: float = 30.0,
     ) -> str:
-        """Send a chat completion request to the configured provider."""
+        """Send a chat completion request to the configured provider, falling back to the alternate if configured."""
         if not self.is_configured():
             raise LLMError(
                 f"LLM provider '{self.settings.llm_provider}' is not configured with an API key."
             )
 
-        if self.settings.llm_provider == "groq":
-            return self._call_groq(
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                temperature=temperature,
-                json_mode=json_mode,
-                timeout=timeout,
-            )
-        if self.settings.llm_provider == "gemini":
-            return self._call_gemini(
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                temperature=temperature,
-                json_mode=json_mode,
-                timeout=timeout,
-            )
-        raise LLMError(f"Unsupported LLM provider: {self.settings.llm_provider}")
+        order: list[str] = [self.settings.llm_provider]
+        alternate = "groq" if self.settings.llm_provider == "gemini" else "gemini"
+        if (alternate == "groq" and self._has_groq_key()) or (
+            alternate == "gemini" and self._has_gemini_key()
+        ):
+            order.append(alternate)
+
+        last_err: LLMError | None = None
+        for provider in order:
+            try:
+                if provider == "groq" and self._has_groq_key():
+                    return self._call_groq(
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                        temperature=temperature,
+                        json_mode=json_mode,
+                        timeout=timeout,
+                    )
+                if provider == "gemini" and self._has_gemini_key():
+                    return self._call_gemini(
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                        temperature=temperature,
+                        json_mode=json_mode,
+                        timeout=timeout,
+                    )
+            except LLMError as exc:
+                logger.warning("Provider '%s' failed (%s); trying next if available.", provider, exc)
+                last_err = exc
+
+        raise last_err or LLMError(f"Unsupported or unconfigured LLM provider: {self.settings.llm_provider}")
 
     def generate_structured(
         self,
