@@ -13,6 +13,7 @@ const state = {
   searchMode: "semantic",
   searchResults: null,
   chatScope: "all",
+  isChatMaximized: false,
   isSearching: false,
   isChatting: false,
 };
@@ -36,11 +37,14 @@ const els = {
   treeBody: document.getElementById("note-tree-body"),
   treeEmpty: document.getElementById("tree-empty-state"),
   stripMeta: document.getElementById("strip-meta"),
+  stripDivider: document.getElementById("strip-divider"),
   stripSummary: document.getElementById("strip-summary"),
   stripFilename: document.getElementById("strip-filename"),
   stripOpenBtn: document.getElementById("strip-open-btn"),
   chatScopeSelect: document.getElementById("chat-scope-select"),
   chatIndexedCount: document.getElementById("chat-indexed-count"),
+  chatMaximizeBtn: document.getElementById("chat-maximize-btn"),
+  chatMaxIcon: document.getElementById("chat-max-icon"),
   chatThread: document.getElementById("chat-thread"),
   chatEmpty: document.getElementById("chat-empty"),
   chatForm: document.getElementById("chat-form"),
@@ -87,6 +91,8 @@ const ICONS = {
   folder: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>`,
   file: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>`,
   open: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`,
+  maximize: `<polyline points="15 3 21 3 21 9" /><polyline points="9 21 3 21 3 15" /><line x1="21" y1="3" x2="14" y2="10" /><line x1="3" y1="21" x2="10" y2="14" />`,
+  minimize: `<polyline points="4 14 10 14 10 20" /><polyline points="20 10 14 10 14 4" /><line x1="14" y1="10" x2="21" y2="3" /><line x1="3" y1="21" x2="10" y2="14" />`,
 };
 
 function escapeHtml(text) {
@@ -206,6 +212,22 @@ function switchView(viewName) {
   els.tabIngest.setAttribute("aria-selected", String(!isLibrary));
 }
 
+function setChatMaximized(maximized) {
+  state.isChatMaximized = Boolean(maximized);
+  els.viewLibrary.classList.toggle("is-chat-maximized", state.isChatMaximized);
+  els.chatMaximizeBtn.classList.toggle("is-active", state.isChatMaximized);
+  els.chatMaximizeBtn.setAttribute("aria-pressed", String(state.isChatMaximized));
+  els.chatMaximizeBtn.setAttribute(
+    "aria-label",
+    state.isChatMaximized ? "Restore split view" : "Maximize chat"
+  );
+  els.chatMaximizeBtn.setAttribute(
+    "title",
+    state.isChatMaximized ? "Restore split view" : "Maximize chat"
+  );
+  els.chatMaxIcon.innerHTML = state.isChatMaximized ? ICONS.minimize : ICONS.maximize;
+}
+
 async function fetchTree() {
   const res = await fetch(`/api/notes/tree?sort=${encodeURIComponent(state.sort)}`);
   if (!res.ok) throw new Error("Failed to load notes tree.");
@@ -256,7 +278,7 @@ function populateFilterAndScopeSelects() {
 
   if (state.notesById.size > 0) {
     const noteGroup = document.createElement("optgroup");
-    noteGroup.label = "Individual notes";
+    noteGroup.label = "Notes";
     for (const note of state.notesById.values()) {
       const optNote = document.createElement("option");
       optNote.value = `note:${note.id}`;
@@ -308,7 +330,7 @@ function renderTree() {
       </td>
       <td><span class="muted-text mono">—</span></td>
       <td><span class="muted-text mono">${escapeHtml(formatRelativeTime(folder.updated_at))}</span></td>
-      <td><span class="muted-text mono">${folder.note_count} files</span></td>
+      <td><span class="muted-text mono">—</span></td>
     `;
     folderTr.addEventListener("click", () => {
       if (state.collapsedFolders.has(folder.name)) {
@@ -332,7 +354,7 @@ function renderSearchResults() {
   const results = state.searchResults || [];
   els.searchBanner.classList.remove("hidden");
   const modeLabel = state.searchMode === "semantic" ? "Semantic" : "Keyword";
-  els.searchBannerText.textContent = `${modeLabel} search for "${state.searchQuery}" — ${results.length} ${results.length === 1 ? "match" : "matches"}`;
+  els.searchBannerText.textContent = `${modeLabel} · "${state.searchQuery}" (${results.length})`;
 
   if (results.length === 0) {
     els.treeEmpty.classList.remove("hidden");
@@ -387,7 +409,7 @@ function buildNoteRow(note, opts = {}) {
           </div>
           ${snippetHtml}
         </div>
-        <button type="button" class="row-inspect-btn" title="Read note" aria-label="Read ${escapeHtml(note.filename)}">
+        <button type="button" class="row-inspect-btn" title="Read" aria-label="Read ${escapeHtml(note.filename)}">
           ${ICONS.open}
         </button>
       </div>
@@ -429,14 +451,16 @@ function selectNote(noteId, scrollIntoView = false) {
 function updateMetadataStrip(note) {
   if (!note) {
     els.stripMeta.textContent = "Select a note";
-    els.stripSummary.textContent = "Click any row to inspect chunks and summary. Double-click to read.";
+    els.stripDivider.classList.add("hidden");
+    els.stripSummary.textContent = "";
     els.stripFilename.textContent = "";
     els.stripOpenBtn.classList.add("hidden");
     return;
   }
 
-  els.stripMeta.textContent = `${note.chunk_count} ${note.chunk_count === 1 ? "chunk" : "chunks"} · Auto-tagged · Summary`;
-  els.stripSummary.textContent = note.summary || "No summary extracted.";
+  els.stripMeta.textContent = `${note.chunk_count} ${note.chunk_count === 1 ? "chunk" : "chunks"}`;
+  els.stripDivider.classList.remove("hidden");
+  els.stripSummary.textContent = note.summary || "";
   els.stripFilename.textContent = note.filename;
   els.stripOpenBtn.classList.remove("hidden");
 }
@@ -544,26 +568,21 @@ function appendChatMessage(role, content, extra = {}) {
   const sources = extra.sources || [];
   const answerHtml = renderFormattedAnswer(content, sources);
 
-  const sourcesHtml = sources.length
-    ? `
-      <div class="sources-box">
-        <div class="sources-label">Sources</div>
-        ${sources
-          .map(
-            (s) => `
-            <button type="button" class="source-item" data-note-id="${escapeHtml(s.note_id)}">
-              <span class="source-left">
-                <span class="source-idx">${String(s.index).padStart(2, "0")}</span>
-                <span class="source-meta">${escapeHtml(s.section)} · ${escapeHtml(s.note_filename)}</span>
-              </span>
-              <span class="source-score">${s.similarity.toFixed(2)} ↗</span>
-            </button>
-          `
-          )
-          .join("")}
-      </div>
-    `
-    : "";
+  const referencesBody = sources.length
+    ? sources
+        .map(
+          (s) => `
+          <button type="button" class="source-item" data-note-id="${escapeHtml(s.note_id)}">
+            <span class="source-left">
+              <span class="source-idx">${String(s.index).padStart(2, "0")}</span>
+              <span class="source-meta">${escapeHtml(s.section)} · ${escapeHtml(s.note_filename)}</span>
+            </span>
+            <span class="source-score">${s.similarity.toFixed(2)} ↗</span>
+          </button>
+        `
+        )
+        .join("")
+    : `<div class="sources-empty">No matching references in selected scope.</div>`;
 
   card.innerHTML = `
     <div class="msg-assistant-head">
@@ -571,9 +590,12 @@ function appendChatMessage(role, content, extra = {}) {
       <span class="mono">${escapeHtml(extra.scopeLabel || "All notes")}</span>
     </div>
     <div class="msg-prose">${answerHtml}</div>
-    ${sourcesHtml}
+    <div class="sources-box">
+      <div class="sources-label">References</div>
+      ${referencesBody}
+    </div>
     <div class="msg-footer">
-      <button type="button" class="copy-btn">Copy answer</button>
+      <button type="button" class="copy-btn">Copy</button>
     </div>
   `;
 
@@ -593,10 +615,10 @@ function appendChatMessage(role, content, extra = {}) {
       await navigator.clipboard.writeText(content);
       copyBtn.textContent = "Copied";
       setTimeout(() => {
-        copyBtn.textContent = "Copy answer";
+        copyBtn.textContent = "Copy";
       }, 1500);
     } catch {
-      copyBtn.textContent = "Copy failed";
+      copyBtn.textContent = "Failed";
     }
   });
 
@@ -617,7 +639,7 @@ async function submitChat(queryText) {
   appendChatMessage("user", query);
   const loadingCard = document.createElement("div");
   loadingCard.className = "msg-assistant";
-  loadingCard.innerHTML = `<div class="msg-prose muted-text">Retrieving note chunks...</div>`;
+  loadingCard.innerHTML = `<div class="msg-prose muted-text">Searching notes...</div>`;
   els.chatThread.appendChild(loadingCard);
   els.chatThread.scrollTop = els.chatThread.scrollHeight;
 
@@ -724,7 +746,7 @@ async function handleFileUpload(file) {
     setPipelineStage("indexed");
     showIngestResult(note);
     await fetchTree();
-  } catch (err) {
+  } catch {
     clearTimeout(timerClassify);
     clearTimeout(timerEmbed);
     setPipelineStage("");
@@ -744,16 +766,23 @@ function bindEvents() {
   els.composerAttachBtn.addEventListener("click", () => switchView("ingest"));
   els.ingestBackBtn.addEventListener("click", () => switchView("library"));
 
+  els.chatMaximizeBtn.addEventListener("click", () => {
+    setChatMaximized(!state.isChatMaximized);
+  });
+
   // Global ⌘K / Ctrl+K shortcut and Escape handling
   document.addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
+      if (state.isChatMaximized) setChatMaximized(false);
       switchView("library");
       els.searchInput.focus();
       els.searchInput.select();
     } else if (e.key === "Escape") {
       if (els.readerDrawer.classList.contains("is-open")) {
         closeNoteDrawer();
+      } else if (state.isChatMaximized) {
+        setChatMaximized(false);
       } else if (document.activeElement === els.searchInput && els.searchInput.value) {
         els.searchInput.value = "";
         runSearch("");

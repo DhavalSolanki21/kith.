@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>kith. — Personal Knowledge Workspace</title>
+  <title>kith.</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -63,7 +63,7 @@
             id="search-clear-btn"
             class="search-clear hidden"
             aria-label="Clear search"
-            title="Clear search"
+            title="Clear"
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M18 6 6 18" />
@@ -75,7 +75,7 @@
             id="search-mode-toggle"
             class="mode-pill is-semantic"
             aria-pressed="true"
-            title="Toggle between Semantic vector search and Keyword filter"
+            title="Toggle Semantic / Keyword search"
           >
             Semantic
           </button>
@@ -83,25 +83,25 @@
       </div>
     </header>
 
-    <!-- View 1: Library (64% Left / 36% Right Split) -->
+    <!-- View 1: Library (64% Left / 36% Right Split, or Maximized Chat) -->
     <main class="workspace-view" id="view-library">
       <!-- Left Pane: Symmetric Note Explorer -->
-      <section class="pane pane-left" aria-label="Symmetric Note Explorer">
+      <section class="pane pane-left" id="pane-library" aria-label="Notes">
         <div class="pane-subheader">
           <div class="subheader-title">
             <h2>Notes</h2>
             <span class="mono-badge" id="notes-total-count">0</span>
           </div>
           <div class="subheader-controls">
-            <label class="sr-only" for="category-filter-select">Filter folder</label>
+            <label class="sr-only" for="category-filter-select">Folder</label>
             <select id="category-filter-select" class="compact-select" aria-label="Filter by folder">
               <option value="">All folders</option>
             </select>
 
-            <label class="sr-only" for="sort-select">Sort notes</label>
+            <label class="sr-only" for="sort-select">Sort</label>
             <select id="sort-select" class="compact-select" aria-label="Sort notes">
               <option value="updated_desc">Last edited</option>
-              <option value="updated_asc">Oldest first</option>
+              <option value="updated_asc">Oldest</option>
               <option value="title_asc">Title A–Z</option>
             </select>
 
@@ -110,18 +110,18 @@
                 <path d="M12 5v14" />
                 <path d="M5 12h14" />
               </svg>
-              <span>New note</span>
+              <span>New</span>
             </button>
           </div>
         </div>
 
         <div class="search-banner hidden" id="search-banner">
-          <span id="search-banner-text">Showing semantic matches</span>
+          <span id="search-banner-text"></span>
           <button type="button" id="search-reset-link" class="link-btn">Reset</button>
         </div>
 
         <div class="table-scroll" id="tree-scroll-container">
-          <table class="note-table" aria-label="Knowledge library tree">
+          <table class="note-table" aria-label="Knowledge library">
             <thead>
               <tr>
                 <th class="col-name">Name</th>
@@ -130,13 +130,10 @@
                 <th class="col-status">Status</th>
               </tr>
             </thead>
-            <tbody id="note-tree-body">
-              <!-- Populated dynamically by app.js -->
-            </tbody>
+            <tbody id="note-tree-body"></tbody>
           </table>
           <div class="empty-state hidden" id="tree-empty-state">
-            <p class="empty-title">No notes match this view.</p>
-            <p class="empty-subtitle">Try clearing your search filter or ingest a new Markdown, text, or PDF note.</p>
+            <p class="empty-title">No matching notes</p>
           </div>
         </div>
 
@@ -144,8 +141,8 @@
         <footer class="metadata-strip" id="metadata-strip">
           <div class="strip-left">
             <span class="strip-meta mono" id="strip-meta">Select a note</span>
-            <span class="strip-divider" aria-hidden="true">·</span>
-            <span class="strip-summary" id="strip-summary">Click any row to inspect chunks and summary. Double-click to read.</span>
+            <span class="strip-divider hidden" id="strip-divider" aria-hidden="true">·</span>
+            <span class="strip-summary" id="strip-summary"></span>
           </div>
           <div class="strip-right">
             <span class="strip-filename mono" id="strip-filename"></span>
@@ -157,73 +154,89 @@
       </section>
 
       <!-- Right Pane: Grounded RAG Assistant -->
-      <aside class="pane pane-right" aria-label="Grounded RAG Assistant">
+      <aside class="pane pane-right" id="pane-chat" aria-label="Grounded Assistant">
         <div class="pane-subheader chat-header">
           <div class="scope-control">
-            <label class="sr-only" for="chat-scope-select">Retrieval scope</label>
-            <select id="chat-scope-select" class="scope-select" aria-label="RAG scope filter">
+            <label class="sr-only" for="chat-scope-select">Scope</label>
+            <select id="chat-scope-select" class="scope-select" aria-label="RAG scope">
               <option value="all">All notes</option>
             </select>
           </div>
-          <div class="indexed-counter mono">
-            <span class="status-dot" aria-hidden="true"></span>
-            <span id="chat-indexed-count">0 indexed</span>
-          </div>
-        </div>
-
-        <div class="chat-thread" id="chat-thread">
-          <div class="chat-empty" id="chat-empty">
-            <p class="chat-empty-heading">Ask your library</p>
-            <p class="chat-empty-copy">
-              Answers are strictly grounded in your indexed note chunks with inline numbered citations.
-            </p>
-            <div class="prompt-suggestions">
-              <button type="button" class="suggestion-chip" data-prompt="How does grounded generation cite sources?">
-                How does grounded generation cite sources?
-              </button>
-              <button type="button" class="suggestion-chip" data-prompt="How does ChromaDB use HNSW and cosine similarity?">
-                How does ChromaDB use HNSW and cosine similarity?
-              </button>
-              <button type="button" class="suggestion-chip" data-prompt="Summarize SQLite WAL and session lifecycle rules.">
-                Summarize SQLite WAL and session lifecycle rules.
-              </button>
+          <div class="chat-header-right">
+            <div class="indexed-counter mono">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="chat-indexed-count">0 indexed</span>
             </div>
-          </div>
-        </div>
-
-        <form class="chat-composer" id="chat-form">
-          <textarea
-            id="chat-input"
-            rows="1"
-            placeholder="Ask your notes..."
-            aria-label="Ask your notes"
-          ></textarea>
-          <div class="composer-actions">
             <button
               type="button"
-              id="composer-attach-btn"
+              id="chat-maximize-btn"
               class="icon-btn"
-              title="Ingest a new file or note"
-              aria-label="Go to ingest view"
+              aria-pressed="false"
+              aria-label="Maximize chat"
+              title="Maximize chat"
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-              </svg>
-            </button>
-            <button
-              type="submit"
-              id="chat-send-btn"
-              class="send-btn"
-              title="Send question"
-              aria-label="Send question"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m5 12 7-7 7 7" />
-                <path d="M12 19V5" />
+              <svg id="chat-max-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="15 3 21 3 21 9" />
+                <polyline points="9 21 3 21 3 15" />
+                <line x1="21" y1="3" x2="14" y2="10" />
+                <line x1="3" y1="21" x2="10" y2="14" />
               </svg>
             </button>
           </div>
-        </form>
+        </div>
+
+        <div class="chat-inner">
+          <div class="chat-thread" id="chat-thread">
+            <div class="chat-empty" id="chat-empty">
+              <p class="chat-empty-heading">Ask your notes</p>
+              <div class="prompt-suggestions">
+                <button type="button" class="suggestion-chip" data-prompt="How does grounded generation cite sources?">
+                  How does grounded generation cite sources?
+                </button>
+                <button type="button" class="suggestion-chip" data-prompt="How does ChromaDB use HNSW and cosine similarity?">
+                  How does ChromaDB use HNSW and cosine similarity?
+                </button>
+                <button type="button" class="suggestion-chip" data-prompt="Summarize SQLite WAL and session lifecycle rules.">
+                  Summarize SQLite WAL and session lifecycle rules.
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <form class="chat-composer" id="chat-form">
+            <textarea
+              id="chat-input"
+              rows="1"
+              placeholder="Ask your notes..."
+              aria-label="Ask your notes"
+            ></textarea>
+            <div class="composer-actions">
+              <button
+                type="button"
+                id="composer-attach-btn"
+                class="icon-btn"
+                title="Ingest note"
+                aria-label="Go to ingest"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                </svg>
+              </button>
+              <button
+                type="submit"
+                id="chat-send-btn"
+                class="send-btn"
+                title="Send"
+                aria-label="Send"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m5 12 7-7 7 7" />
+                  <path d="M12 19V5" />
+                </svg>
+              </button>
+            </div>
+          </form>
+        </div>
       </aside>
     </main>
 
@@ -231,30 +244,25 @@
     <main class="ingest-view hidden" id="view-ingest">
       <div class="ingest-container">
         <div class="ingest-header">
-          <div>
-            <h1>Ingest knowledge</h1>
-            <p class="muted-copy">
-              Upload <code>.md</code>, <code>.txt</code>, or <code>.pdf</code> files or author raw Markdown. Notes are auto-classified, chunked, and embedded locally.
-            </p>
-          </div>
-          <button type="button" id="ingest-back-btn" class="btn-ghost">Back to Library</button>
+          <h1>Ingest</h1>
+          <button type="button" id="ingest-back-btn" class="btn-ghost">Back</button>
         </div>
 
-        <!-- 4-Stage Real-Time Pipeline Stepper -->
+        <!-- 4-Stage Pipeline Stepper -->
         <div class="pipeline-card" id="pipeline-card" aria-live="polite">
           <div class="pipeline-step" data-stage="extract">
             <span class="step-indicator"></span>
-            <span class="step-label">Extracting text</span>
+            <span class="step-label">Extract</span>
           </div>
           <span class="step-arrow" aria-hidden="true">→</span>
           <div class="pipeline-step" data-stage="classify">
             <span class="step-indicator"></span>
-            <span class="step-label">Classifying metadata</span>
+            <span class="step-label">Classify</span>
           </div>
           <span class="step-arrow" aria-hidden="true">→</span>
           <div class="pipeline-step" data-stage="embed">
             <span class="step-indicator"></span>
-            <span class="step-label">Chunking &amp; embedding</span>
+            <span class="step-label">Embed</span>
           </div>
           <span class="step-arrow" aria-hidden="true">→</span>
           <div class="pipeline-step" data-stage="indexed">
@@ -266,9 +274,8 @@
         <div class="ingest-grid">
           <!-- Drag & Drop Uploader -->
           <section class="ingest-panel">
-            <h2>Upload file</h2>
-            <p class="panel-desc">Preserves section markers (<code>§</code> and Markdown headers) for grounded citations.</p>
-            <div class="dropzone" id="file-dropzone" tabindex="0" role="button" aria-label="Upload markdown, text, or PDF file">
+            <h2>Upload</h2>
+            <div class="dropzone" id="file-dropzone" tabindex="0" role="button" aria-label="Upload .md, .txt, or .pdf">
               <input type="file" id="file-input" accept=".md,.txt,.pdf" class="sr-only" />
               <div class="dropzone-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -277,45 +284,45 @@
                   <line x1="12" y1="3" x2="12" y2="15" />
                 </svg>
               </div>
-              <p class="dropzone-title">Drop a file here, or click to browse</p>
-              <p class="dropzone-formats mono">.md · .txt · .pdf (max 10 MB)</p>
+              <p class="dropzone-title">Drop file or browse</p>
+              <p class="dropzone-formats mono">.md · .txt · .pdf</p>
             </div>
             <div class="ingest-feedback hidden" id="upload-feedback"></div>
           </section>
 
           <!-- Quick Markdown Note Creator -->
           <section class="ingest-panel">
-            <h2>Create Markdown note</h2>
+            <h2>New note</h2>
             <form id="create-note-form" class="note-form">
               <div class="form-row">
                 <label for="note-title-input">Title</label>
                 <input
                   type="text"
                   id="note-title-input"
-                  placeholder="e.g., Hybrid retrieval notes"
+                  placeholder="Note title"
                   required
                 />
               </div>
               <div class="form-row">
-                <label for="note-category-input">Category <span class="muted-inline">(optional — auto-classified if blank)</span></label>
+                <label for="note-category-input">Category <span class="muted-inline">(optional)</span></label>
                 <input
                   type="text"
                   id="note-category-input"
-                  placeholder="e.g., AI &amp; Machine Learning"
+                  placeholder="Auto-classified if blank"
                 />
               </div>
               <div class="form-row form-row-grow">
-                <label for="note-content-input">Markdown content</label>
+                <label for="note-content-input">Markdown</label>
                 <textarea
                   id="note-content-input"
                   rows="8"
-                  placeholder="# Heading&#10;&#10;## § 1 Key Concepts&#10;Write your structured notes here..."
+                  placeholder="# Heading&#10;&#10;## § 1 Notes..."
                   required
                 ></textarea>
               </div>
               <div class="form-actions">
                 <button type="submit" id="create-note-submit" class="btn-primary">
-                  <span>Save &amp; index note</span>
+                  <span>Save &amp; index</span>
                 </button>
               </div>
             </form>
@@ -330,7 +337,7 @@
               <span class="status-pill"><span class="status-dot"></span> Indexed</span>
               <h3 id="result-title"></h3>
             </div>
-            <button type="button" id="result-view-btn" class="btn-primary">Open in Library</button>
+            <button type="button" id="result-view-btn" class="btn-primary">Open</button>
           </div>
           <p id="result-summary" class="result-summary"></p>
           <div class="result-meta mono" id="result-meta"></div>
@@ -338,7 +345,7 @@
       </div>
     </main>
 
-    <!-- Slide-Over Note Reader / Metadata Drawer -->
+    <!-- Slide-Over Note Reader Drawer -->
     <div class="drawer-backdrop hidden" id="drawer-backdrop"></div>
     <aside class="reader-drawer" id="reader-drawer" aria-hidden="true" aria-label="Note reader">
       <div class="drawer-header">
@@ -346,7 +353,7 @@
           <span class="mono drawer-filename" id="drawer-filename"></span>
           <h2 id="drawer-title"></h2>
         </div>
-        <button type="button" id="drawer-close-btn" class="icon-btn" aria-label="Close reader">
+        <button type="button" id="drawer-close-btn" class="icon-btn" aria-label="Close">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="M18 6 6 18" />
             <path d="m6 6 12 12" />
@@ -367,14 +374,14 @@
       <div class="drawer-actions">
         <button type="button" id="drawer-ask-btn" class="btn-ghost">Ask in chat</button>
         <button type="button" id="drawer-reindex-btn" class="btn-ghost">Re-index</button>
-        <button type="button" id="drawer-delete-btn" class="btn-danger-ghost">Delete note</button>
+        <button type="button" id="drawer-delete-btn" class="btn-danger-ghost">Delete</button>
       </div>
 
       <div class="drawer-confirm hidden" id="drawer-delete-confirm">
-        <span>Delete this note and its vector chunks permanently?</span>
+        <span>Delete note permanently?</span>
         <div class="confirm-actions">
           <button type="button" id="drawer-delete-cancel" class="btn-ghost">Cancel</button>
-          <button type="button" id="drawer-delete-yes" class="btn-danger">Confirm delete</button>
+          <button type="button" id="drawer-delete-yes" class="btn-danger">Delete</button>
         </div>
       </div>
 

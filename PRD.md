@@ -157,3 +157,36 @@
   - `pytest -v` passes 100% of unit and integration tests across metadata extraction/category consolidation, chunking/embeddings/ChromaDB filtering, and FastAPI endpoints (`/api/notes/upload`, `/api/notes/create`, `/api/notes/tree`, `/api/search`, `/api/chat`).
   - `README.md` documents architecture, `.env` variables, single-command `uvicorn` run, seed notes, and test execution.
   - Live server + browser UI verification confirms rendered layout, search toggle, note reader drawer, RAG citations, and ingest workflow against `SPEC.md`.
+
+---
+
+## Task 10: Minimalist UI Refinement, Chat Maximize Mode, Guaranteed References & Separate `frontend/`
+- **Status**: `[x]`
+- **Relevant Global Skill**: `design-taste-frontend`
+- **Objective**: Move templates/static assets into dedicated top-level `frontend/`, trim redundant UI text, elevate visual polish, add a Chat Maximize/Restore toggle (`is-chat-maximized`), and ensure an explicit References block renders after every RAG response.
+- **Files to Create / Update**:
+  - `frontend/templates/index.html`
+  - `frontend/static/css/styles.css`
+  - `frontend/static/js/app.js`
+  - `app/api/pages.py`, `app/main.py` (point templates and static mounts to `frontend/`)
+  - `app/services/chat_service.py` (reinforce citation/references prompt & output)
+- **Acceptance Criteria**:
+  - `frontend/` is cleanly separated from `app/` backend and served identically at `/` and `/static/*`.
+  - Redundant labels (`Auto-tagged · Summary`, verbose descriptions, `N files` folder column duplication) are removed.
+  - Chat Maximize button expands RAG chat cleanly to full width and restores on click or `Escape`.
+  - Every assistant response renders an explicit `References` section with clickable `[N]` citations and sources.
+  - Playwright check passes with zero console/page errors and zero horizontal overflow at `1440px` and `390px`.
+
+## Task 11: ChromaDB Client/Server Config, Production Readiness & GitHub `main` Setup
+- **Status**: `[ ]`
+- **Relevant Global Skills**: `empirical-validation`, `verifier`
+- **Objective**: Add full configurable ChromaDB (`persistent` / `http`) settings and `/api/health` connection diagnostics, add `Dockerfile`, `.dockerignore`, and `docker-compose.yml`, clean `.gitignore`, update `README.md` with scalability guidance, run full `pytest -v`, rename branch to `main`, and configure GitHub remote `https://github.com/DhavalSolanki21/kith..git`.
+- **Files to Create / Update**:
+  - `app/core/config.py`, `.env.example`, `app/repositories/vector_repository.py`, `app/main.py`
+  - `Dockerfile`, `.dockerignore`, `docker-compose.yml`, `.gitignore`, `README.md`
+  - `tests/test_api_integration.py`
+- **Acceptance Criteria**:
+  - `Settings` and `VectorRepository` support `CHROMA_MODE=persistent|http`, `CHROMA_HOST`, `CHROMA_PORT`, `CHROMA_COLLECTION`, `CHROMA_DISTANCE_METRIC`, and telemetry opt-out.
+  - `/api/health` verifies live SQLite + ChromaDB + LLM configuration status.
+  - `python -m pytest -v` passes 100%.
+  - Git branch is `main`, `origin` remote is configured to `https://github.com/DhavalSolanki21/kith..git`, and `git status` is clean.

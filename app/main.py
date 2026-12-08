@@ -22,7 +22,8 @@ from app.services.metadata_service import MetadataService
 from app.services.seed_service import seed_workspace_if_empty
 
 APP_DIR = Path(__file__).resolve().parent
-STATIC_DIR = APP_DIR / "static"
+ROOT_DIR = APP_DIR.parent
+STATIC_DIR = ROOT_DIR / "frontend" / "static"
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
 
 

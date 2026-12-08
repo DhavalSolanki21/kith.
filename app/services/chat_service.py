@@ -14,11 +14,12 @@ logger = logging.getLogger(__name__)
 GROUNDED_SYSTEM_PROMPT = """You are kith., a strictly grounded personal knowledge assistant.
 Answer the user's question ONLY using the numbered note excerpts provided in the context.
 
-Strict rules:
+        Strict rules:
 1. Rely exclusively on the provided note excerpts. Never use outside knowledge or invent facts.
 2. Cite sources inline using numbered brackets matching the excerpt numbers, e.g. [1] or [1][2].
-3. If the provided note excerpts do not contain enough information to answer the question, explicitly state: "Your notes do not contain enough information to answer this question." and briefly state what topic is missing.
-4. Keep the tone calm, precise, and direct."""
+3. End every answer with a concise `References:` summary line listing the cited excerpt numbers and titles used (e.g. `References: [1] Retrieval-augmented generation.md`), in addition to the structured source cards.
+4. If the provided note excerpts do not contain enough information to answer the question, explicitly state: "Your notes do not contain enough information to answer this question." and briefly state what topic is missing.
+5. Keep the tone calm, precise, and direct."""
 
 
 def _format_snippet(text: str, max_chars: int = 240) -> str:
@@ -165,11 +166,9 @@ class ChatService:
                 f"with confidence (highest match: {top_sim:.2f})."
             )
 
-        lines = [
-            "Based on the most relevant excerpts in your notes (offline grounded summary):"
-        ]
+        lines = []
         for source in sources[:3]:
             lines.append(
-                f"- {source.snippet} [{source.index}]"
+                f"{source.snippet} [{source.index}]"
             )
-        return "\n".join(lines)
+        return "\n\n".join(lines)

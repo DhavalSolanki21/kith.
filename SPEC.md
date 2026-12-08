@@ -65,19 +65,21 @@ kith/
 │   │   ├── search_service.py       # Semantic (ChromaDB) & keyword (SQLite) search
 │   │   ├── chat_service.py         # Scoped ChromaDB retrieval + grounded RAG prompt + citation mapping
 │   │   └── seed_service.py         # Startup seeding from seed_notes/ when DB is empty
-│   ├── api/
-│   │   ├── __init__.py
-│   │   ├── pages.py                # GET / (Jinja2 HTML workspace)
-│   │   ├── notes.py                # /api/notes/upload, /create, /tree, /{id}, /{id}/reindex
-│   │   ├── search.py               # /api/search
-│   │   └── chat.py                 # /api/chat
+│   └── api/
+│       ├── __init__.py
+│       ├── deps.py
+│       ├── pages.py                # GET / (serves frontend/templates/index.html)
+│       ├── notes.py                # /api/notes/upload, /create, /tree, /{id}, /{id}/reindex
+│       ├── search.py               # /api/search
+│       └── chat.py                 # /api/chat
+├── frontend/
 │   ├── templates/
-│   │   └── index.html              # Single-screen kith. workspace shell
+│   │   └── index.html              # Single-screen minimalist kith. workspace shell
 │   └── static/
 │       ├── css/
-│       │   └── styles.css          # Warm Paper design tokens, fixed viewport layout, components
+│       │   └── styles.css          # Warm Paper design tokens, maximize-chat layout, responsive rules
 │       └── js/
-│           └── app.js              # Tree explorer, ⌘K search, reader drawer, RAG chat, ingest stepper
+│           └── app.js              # Tree explorer, ⌘K search, reader drawer, maximize chat, references, ingest
 ├── seed_notes/                     # Pre-populated Markdown knowledge notes
 ├── tests/
 │   ├── conftest.py                 # Isolated temp SQLite + ChromaDB fixtures & fake LLM client
@@ -148,9 +150,9 @@ kith/
 - **Icons**: Crisp `1.5px` monochrome stroke Lucide-style inline SVGs.
 - **Shell**: `100vh` locked viewport with internal scrollable panes:
   1. **Top Navigation (`52px`)**: `kith.` wordmark (sage period) + `Library` | `Ingest` segmented switcher + wide `⌘K` search bar with interactive `Semantic` pill toggle.
-  2. **Library View (`64%` / `36%`)**:
-     - Left: Subheader (`Notes`, mono count, sort select, category filter, `+ New note`), symmetric 4-column tree (`Name`, `Topic`, `Updated`, `Status`), collapsible category folders, pinned Bottom Metadata Strip (`<N> chunks · Auto-tagged · Summary`).
-     - Right: Scope dropdown (`All notes` + categories + notes) & `● <N> indexed` pill, scrollable chat thread with clickable `[1]` citation badges, cosine-sorted **Sources** list (`01 Section · File — 0.91 ↗`), `Copy answer` button, and pinned bottom composer (`Ask your notes...`, attachment shortcut, sage `↑` send button).
+  2. **Library View (`64%` / `36%`, with full-screen Chat Maximize mode)**:
+     - Left: Subheader (`Notes`, mono count, sort select, category filter, `+ New`), symmetric 4-column tree (`Name`, `Topic`, `Updated`, `Status`), collapsible category folders, minimal pinned Bottom Metadata Strip (`<N> chunks · <summary>`).
+     - Right: Scope dropdown (`All notes` + categories + notes), `● <N> indexed` pill, **Maximize / Restore** chat toggle button, scrollable chat thread with clickable `[1]` citation badges, an explicit **References** block after every response (`01 Section · File — 0.91 ↗`), `Copy answer` button, and pinned bottom composer (`Ask your notes...`, attachment shortcut, sage `↑` send button).
   3. **Reader / Editor Drawer**: Slide-over modal triggered by double-click or inspect icon showing full rendered/raw note content, extracted metadata badges & keywords, and `Re-index` / `Delete` actions.
   4. **Ingest View**: Drag-and-drop uploader (`.md`, `.txt`, `.pdf`) + Markdown note editor + 4-stage ingestion status pipeline (`Extracting text → Classifying metadata → Chunking & embedding → Indexed`).
 
