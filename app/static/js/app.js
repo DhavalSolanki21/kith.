@@ -1,0 +1,955 @@
+/* kith. Workspace Controller */
+
+const state = {
+  view: "library",
+  tree: { total_notes: 0, total_categories: 0, folders: [] },
+  notesById: new Map(),
+  collapsedFolders: new Set(),
+  selectedNoteId: null,
+  drawerNoteId: null,
+  sort: "updated_desc",
+  categoryFilter: "",
+  searchQuery: "",
+  searchMode: "semantic",
+  searchResults: null,
+  chatScope: "all",
+  isSearching: false,
+  isChatting: false,
+};
+
+const els = {
+  tabLibrary: document.getElementById("tab-library"),
+  tabIngest: document.getElementById("tab-ingest"),
+  viewLibrary: document.getElementById("view-library"),
+  viewIngest: document.getElementById("view-ingest"),
+  searchInput: document.getElementById("search-input"),
+  searchKbd: document.getElementById("search-kbd"),
+  searchClearBtn: document.getElementById("search-clear-btn"),
+  searchModeToggle: document.getElementById("search-mode-toggle"),
+  notesTotalCount: document.getElementById("notes-total-count"),
+  categoryFilterSelect: document.getElementById("category-filter-select"),
+  sortSelect: document.getElementById("sort-select"),
+  newNoteBtn: document.getElementById("new-note-btn"),
+  searchBanner: document.getElementById("search-banner"),
+  searchBannerText: document.getElementById("search-banner-text"),
+  searchResetLink: document.getElementById("search-reset-link"),
+  treeBody: document.getElementById("note-tree-body"),
+  treeEmpty: document.getElementById("tree-empty-state"),
+  stripMeta: document.getElementById("strip-meta"),
+  stripSummary: document.getElementById("strip-summary"),
+  stripFilename: document.getElementById("strip-filename"),
+  stripOpenBtn: document.getElementById("strip-open-btn"),
+  chatScopeSelect: document.getElementById("chat-scope-select"),
+  chatIndexedCount: document.getElementById("chat-indexed-count"),
+  chatThread: document.getElementById("chat-thread"),
+  chatEmpty: document.getElementById("chat-empty"),
+  chatForm: document.getElementById("chat-form"),
+  chatInput: document.getElementById("chat-input"),
+  chatSendBtn: document.getElementById("chat-send-btn"),
+  composerAttachBtn: document.getElementById("composer-attach-btn"),
+  ingestBackBtn: document.getElementById("ingest-back-btn"),
+  fileDropzone: document.getElementById("file-dropzone"),
+  fileInput: document.getElementById("file-input"),
+  uploadFeedback: document.getElementById("upload-feedback"),
+  createNoteForm: document.getElementById("create-note-form"),
+  noteTitleInput: document.getElementById("note-title-input"),
+  noteCategoryInput: document.getElementById("note-category-input"),
+  noteContentInput: document.getElementById("note-content-input"),
+  createNoteSubmit: document.getElementById("create-note-submit"),
+  createFeedback: document.getElementById("create-feedback"),
+  pipelineCard: document.getElementById("pipeline-card"),
+  ingestResultCard: document.getElementById("ingest-result-card"),
+  resultTitle: document.getElementById("result-title"),
+  resultSummary: document.getElementById("result-summary"),
+  resultMeta: document.getElementById("result-meta"),
+  resultViewBtn: document.getElementById("result-view-btn"),
+  drawerBackdrop: document.getElementById("drawer-backdrop"),
+  readerDrawer: document.getElementById("reader-drawer"),
+  drawerCloseBtn: document.getElementById("drawer-close-btn"),
+  drawerFilename: document.getElementById("drawer-filename"),
+  drawerTitle: document.getElementById("drawer-title"),
+  drawerCategory: document.getElementById("drawer-category"),
+  drawerTopic: document.getElementById("drawer-topic"),
+  drawerChunks: document.getElementById("drawer-chunks"),
+  drawerSummary: document.getElementById("drawer-summary"),
+  drawerKeywords: document.getElementById("drawer-keywords"),
+  drawerContent: document.getElementById("drawer-content"),
+  drawerAskBtn: document.getElementById("drawer-ask-btn"),
+  drawerReindexBtn: document.getElementById("drawer-reindex-btn"),
+  drawerDeleteBtn: document.getElementById("drawer-delete-btn"),
+  drawerDeleteConfirm: document.getElementById("drawer-delete-confirm"),
+  drawerDeleteCancel: document.getElementById("drawer-delete-cancel"),
+  drawerDeleteYes: document.getElementById("drawer-delete-yes"),
+};
+
+const ICONS = {
+  chevron: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`,
+  folder: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>`,
+  file: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>`,
+  open: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`,
+};
+
+function escapeHtml(text) {
+  return String(text)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function splitFilename(filename) {
+  const dotIdx = filename.lastIndexOf(".");
+  if (dotIdx <= 0) {
+    return { stem: filename, ext: "" };
+  }
+  return {
+    stem: filename.slice(0, dotIdx),
+    ext: filename.slice(dotIdx),
+  };
+}
+
+function formatRelativeTime(isoString) {
+  const then = new Date(isoString).getTime();
+  if (Number.isNaN(then)) return "just now";
+  const diffSec = Math.max(0, Math.floor((Date.now() - then) / 1000));
+  if (diffSec < 60) return "just now";
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 30) return `${days}d ago`;
+  return new Date(then).toLocaleDateString();
+}
+
+function renderSimpleMarkdown(raw) {
+  const escaped = escapeHtml(raw);
+  const lines = escaped.split("\n");
+  const html = [];
+  let inList = false;
+  let inCode = false;
+  let codeLines = [];
+
+  const flushList = () => {
+    if (inList) {
+      html.push("</ul>");
+      inList = false;
+    }
+  };
+
+  for (const line of lines) {
+    if (line.startsWith("```")) {
+      flushList();
+      if (!inCode) {
+        inCode = true;
+        codeLines = [];
+      } else {
+        html.push(`<pre><code>${codeLines.join("\n")}</code></pre>`);
+        inCode = false;
+      }
+      continue;
+    }
+
+    if (inCode) {
+      codeLines.push(line);
+      continue;
+    }
+
+    const trimmed = line.trim();
+    if (!trimmed) {
+      flushList();
+      continue;
+    }
+
+    const formatted = trimmed
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+
+    if (trimmed.startsWith("### ")) {
+      flushList();
+      html.push(`<h3>${formatted.slice(4)}</h3>`);
+    } else if (trimmed.startsWith("## ")) {
+      flushList();
+      html.push(`<h2>${formatted.slice(3)}</h2>`);
+    } else if (trimmed.startsWith("# ")) {
+      flushList();
+      html.push(`<h1>${formatted.slice(2)}</h1>`);
+    } else if (/^[-*+]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed)) {
+      if (!inList) {
+        html.push("<ul>");
+        inList = true;
+      }
+      const itemText = formatted.replace(/^([-*+]|\d+\.)\s+/, "");
+      html.push(`<li>${itemText}</li>`);
+    } else {
+      flushList();
+      html.push(`<p>${formatted}</p>`);
+    }
+  }
+
+  flushList();
+  if (inCode && codeLines.length) {
+    html.push(`<pre><code>${codeLines.join("\n")}</code></pre>`);
+  }
+  return html.join("");
+}
+
+function switchView(viewName) {
+  state.view = viewName;
+  const isLibrary = viewName === "library";
+  els.viewLibrary.classList.toggle("hidden", !isLibrary);
+  els.viewIngest.classList.toggle("hidden", isLibrary);
+  els.tabLibrary.classList.toggle("is-active", isLibrary);
+  els.tabIngest.classList.toggle("is-active", !isLibrary);
+  els.tabLibrary.setAttribute("aria-selected", String(isLibrary));
+  els.tabIngest.setAttribute("aria-selected", String(!isLibrary));
+}
+
+async function fetchTree() {
+  const res = await fetch(`/api/notes/tree?sort=${encodeURIComponent(state.sort)}`);
+  if (!res.ok) throw new Error("Failed to load notes tree.");
+  const data = await res.json();
+  state.tree = data;
+  state.notesById.clear();
+
+  for (const folder of data.folders) {
+    for (const note of folder.notes) {
+      state.notesById.set(note.id, note);
+    }
+  }
+
+  els.notesTotalCount.textContent = String(data.total_notes);
+  els.chatIndexedCount.textContent = `${data.total_notes} indexed`;
+  populateFilterAndScopeSelects();
+
+  if (state.selectedNoteId && state.notesById.has(state.selectedNoteId)) {
+    updateMetadataStrip(state.notesById.get(state.selectedNoteId));
+  } else if (data.folders.length > 0 && data.folders[0].notes.length > 0) {
+    selectNote(data.folders[0].notes[0].id, false);
+  } else {
+    updateMetadataStrip(null);
+  }
+
+  renderTree();
+}
+
+function populateFilterAndScopeSelects() {
+  const currentCat = state.categoryFilter;
+  const currentScope = state.chatScope;
+
+  els.categoryFilterSelect.innerHTML = `<option value="">All folders</option>`;
+  els.chatScopeSelect.innerHTML = `<option value="all">All notes</option>`;
+
+  const folderNames = state.tree.folders.map((f) => f.name);
+  for (const folder of state.tree.folders) {
+    const optFilter = document.createElement("option");
+    optFilter.value = folder.name;
+    optFilter.textContent = `${folder.name} (${folder.note_count})`;
+    els.categoryFilterSelect.appendChild(optFilter);
+
+    const optScope = document.createElement("option");
+    optScope.value = `cat:${folder.name}`;
+    optScope.textContent = `Folder: ${folder.name}`;
+    els.chatScopeSelect.appendChild(optScope);
+  }
+
+  if (state.notesById.size > 0) {
+    const noteGroup = document.createElement("optgroup");
+    noteGroup.label = "Individual notes";
+    for (const note of state.notesById.values()) {
+      const optNote = document.createElement("option");
+      optNote.value = `note:${note.id}`;
+      optNote.textContent = note.filename;
+      noteGroup.appendChild(optNote);
+    }
+    els.chatScopeSelect.appendChild(noteGroup);
+  }
+
+  els.categoryFilterSelect.value = folderNames.includes(currentCat) ? currentCat : "";
+  state.categoryFilter = els.categoryFilterSelect.value;
+
+  const hasScopeOption = Array.from(els.chatScopeSelect.options).some((o) => o.value === currentScope);
+  els.chatScopeSelect.value = hasScopeOption ? currentScope : "all";
+  state.chatScope = els.chatScopeSelect.value;
+}
+
+function renderTree() {
+  els.treeBody.innerHTML = "";
+
+  if (state.searchResults !== null) {
+    renderSearchResults();
+    return;
+  }
+
+  els.searchBanner.classList.add("hidden");
+  const visibleFolders = state.tree.folders.filter(
+    (f) => !state.categoryFilter || f.name === state.categoryFilter
+  );
+
+  if (visibleFolders.length === 0) {
+    els.treeEmpty.classList.remove("hidden");
+    return;
+  }
+  els.treeEmpty.classList.add("hidden");
+
+  for (const folder of visibleFolders) {
+    const isCollapsed = state.collapsedFolders.has(folder.name);
+    const folderTr = document.createElement("tr");
+    folderTr.className = "folder-row";
+    folderTr.innerHTML = `
+      <td>
+        <div class="folder-cell">
+          <span class="folder-chevron ${isCollapsed ? "is-collapsed" : ""}">${ICONS.chevron}</span>
+          <span class="row-icon">${ICONS.folder}</span>
+          <span>${escapeHtml(folder.name)}</span>
+          <span class="folder-count">${folder.note_count}</span>
+        </div>
+      </td>
+      <td><span class="muted-text mono">—</span></td>
+      <td><span class="muted-text mono">${escapeHtml(formatRelativeTime(folder.updated_at))}</span></td>
+      <td><span class="muted-text mono">${folder.note_count} files</span></td>
+    `;
+    folderTr.addEventListener("click", () => {
+      if (state.collapsedFolders.has(folder.name)) {
+        state.collapsedFolders.delete(folder.name);
+      } else {
+        state.collapsedFolders.add(folder.name);
+      }
+      renderTree();
+    });
+    els.treeBody.appendChild(folderTr);
+
+    if (!isCollapsed) {
+      for (const note of folder.notes) {
+        els.treeBody.appendChild(buildNoteRow(note, { flat: false }));
+      }
+    }
+  }
+}
+
+function renderSearchResults() {
+  const results = state.searchResults || [];
+  els.searchBanner.classList.remove("hidden");
+  const modeLabel = state.searchMode === "semantic" ? "Semantic" : "Keyword";
+  els.searchBannerText.textContent = `${modeLabel} search for "${state.searchQuery}" — ${results.length} ${results.length === 1 ? "match" : "matches"}`;
+
+  if (results.length === 0) {
+    els.treeEmpty.classList.remove("hidden");
+    return;
+  }
+  els.treeEmpty.classList.add("hidden");
+
+  for (const item of results) {
+    if (state.categoryFilter && item.note.category !== state.categoryFilter) {
+      continue;
+    }
+    els.treeBody.appendChild(
+      buildNoteRow(item.note, {
+        flat: true,
+        similarity: item.similarity,
+        snippet: item.snippet,
+        matchedSection: item.matched_section,
+      })
+    );
+  }
+
+  if (els.treeBody.children.length === 0) {
+    els.treeEmpty.classList.remove("hidden");
+  }
+}
+
+function buildNoteRow(note, opts = {}) {
+  const tr = document.createElement("tr");
+  tr.className = "note-row";
+  tr.dataset.noteId = note.id;
+  if (state.selectedNoteId === note.id) {
+    tr.classList.add("is-selected");
+  }
+
+  const { stem, ext } = splitFilename(note.filename);
+  const snippetHtml = opts.snippet
+    ? `<span class="search-snippet-line">${opts.matchedSection ? `[${escapeHtml(opts.matchedSection)}] ` : ""}${escapeHtml(opts.snippet)}</span>`
+    : "";
+
+  const statusHtml =
+    typeof opts.similarity === "number"
+      ? `<span class="similarity-pill">${opts.similarity.toFixed(2)}</span>`
+      : `<span class="status-pill"><span class="status-dot"></span><span>${escapeHtml(note.status)}</span></span>`;
+
+  tr.innerHTML = `
+    <td>
+      <div class="note-name-cell ${opts.flat ? "is-flat" : ""}">
+        <span class="row-icon">${ICONS.file}</span>
+        <div class="note-filename-wrap">
+          <div class="note-title-line">
+            <span class="note-stem">${escapeHtml(stem)}</span><span class="note-ext">${escapeHtml(ext)}</span>
+          </div>
+          ${snippetHtml}
+        </div>
+        <button type="button" class="row-inspect-btn" title="Read note" aria-label="Read ${escapeHtml(note.filename)}">
+          ${ICONS.open}
+        </button>
+      </div>
+    </td>
+    <td><span class="topic-pill">${escapeHtml(note.topic_tag)}</span></td>
+    <td><span class="muted-text mono">${escapeHtml(formatRelativeTime(note.updated_at))}</span></td>
+    <td>${statusHtml}</td>
+  `;
+
+  tr.addEventListener("click", (e) => {
+    if (e.target.closest(".row-inspect-btn")) {
+      openNoteDrawer(note.id);
+      return;
+    }
+    selectNote(note.id, false);
+  });
+
+  tr.addEventListener("dblclick", () => {
+    openNoteDrawer(note.id);
+  });
+
+  return tr;
+}
+
+function selectNote(noteId, scrollIntoView = false) {
+  state.selectedNoteId = noteId;
+  const note = state.notesById.get(noteId) || null;
+  updateMetadataStrip(note);
+
+  for (const row of els.treeBody.querySelectorAll(".note-row")) {
+    const match = row.dataset.noteId === noteId;
+    row.classList.toggle("is-selected", match);
+    if (match && scrollIntoView) {
+      row.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }
+}
+
+function updateMetadataStrip(note) {
+  if (!note) {
+    els.stripMeta.textContent = "Select a note";
+    els.stripSummary.textContent = "Click any row to inspect chunks and summary. Double-click to read.";
+    els.stripFilename.textContent = "";
+    els.stripOpenBtn.classList.add("hidden");
+    return;
+  }
+
+  els.stripMeta.textContent = `${note.chunk_count} ${note.chunk_count === 1 ? "chunk" : "chunks"} · Auto-tagged · Summary`;
+  els.stripSummary.textContent = note.summary || "No summary extracted.";
+  els.stripFilename.textContent = note.filename;
+  els.stripOpenBtn.classList.remove("hidden");
+}
+
+async function openNoteDrawer(noteId) {
+  selectNote(noteId, true);
+  const res = await fetch(`/api/notes/${encodeURIComponent(noteId)}`);
+  if (!res.ok) return;
+  const note = await res.json();
+  state.drawerNoteId = note.id;
+
+  els.drawerFilename.textContent = note.filename;
+  els.drawerTitle.textContent = note.title;
+  els.drawerCategory.textContent = note.category;
+  els.drawerTopic.textContent = note.topic_tag;
+  els.drawerChunks.textContent = `${note.chunk_count} chunks · ${formatRelativeTime(note.updated_at)}`;
+  els.drawerSummary.textContent = note.summary;
+  els.drawerKeywords.innerHTML = note.keywords
+    .map((kw) => `<span class="kw-chip">${escapeHtml(kw)}</span>`)
+    .join("");
+  els.drawerContent.innerHTML = renderSimpleMarkdown(note.content);
+  els.drawerDeleteConfirm.classList.add("hidden");
+
+  els.drawerBackdrop.classList.remove("hidden");
+  els.readerDrawer.classList.add("is-open");
+  els.readerDrawer.setAttribute("aria-hidden", "false");
+}
+
+function closeNoteDrawer() {
+  state.drawerNoteId = null;
+  els.drawerBackdrop.classList.add("hidden");
+  els.readerDrawer.classList.remove("is-open");
+  els.readerDrawer.setAttribute("aria-hidden", "true");
+  els.drawerDeleteConfirm.classList.add("hidden");
+}
+
+let searchDebounceTimer = null;
+
+async function runSearch(query) {
+  const trimmed = query.trim();
+  state.searchQuery = trimmed;
+  els.searchClearBtn.classList.toggle("hidden", !trimmed);
+  els.searchKbd.classList.toggle("hidden", Boolean(trimmed));
+
+  if (!trimmed) {
+    state.searchResults = null;
+    renderTree();
+    return;
+  }
+
+  state.isSearching = true;
+  try {
+    const params = new URLSearchParams({
+      q: trimmed,
+      mode: state.searchMode,
+      limit: "20",
+    });
+    const res = await fetch(`/api/search?${params.toString()}`);
+    if (!res.ok) throw new Error("Search failed");
+    const data = await res.json();
+    state.searchResults = data.results;
+    renderTree();
+  } catch (err) {
+    console.error(err);
+  } finally {
+    state.isSearching = false;
+  }
+}
+
+function parseChatScope() {
+  const val = state.chatScope;
+  if (val.startsWith("cat:")) {
+    return { category_filter: val.slice(4), note_id_filter: null };
+  }
+  if (val.startsWith("note:")) {
+    return { category_filter: null, note_id_filter: val.slice(5) };
+  }
+  return { category_filter: null, note_id_filter: null };
+}
+
+function renderFormattedAnswer(answerText, sources) {
+  const escaped = escapeHtml(answerText);
+  return escaped.replace(/\[(\d+)\]/g, (_match, numStr) => {
+    const idx = Number(numStr);
+    const matchingSource = sources.find((s) => s.index === idx);
+    if (!matchingSource) return `[${numStr}]`;
+    return `<button type="button" class="cite-badge" data-note-id="${escapeHtml(matchingSource.note_id)}" title="${escapeHtml(matchingSource.note_filename)} — ${escapeHtml(matchingSource.section)}">[${numStr}]</button>`;
+  });
+}
+
+function appendChatMessage(role, content, extra = {}) {
+  els.chatEmpty.classList.add("hidden");
+
+  if (role === "user") {
+    const div = document.createElement("div");
+    div.className = "msg-user";
+    div.textContent = content;
+    els.chatThread.appendChild(div);
+    els.chatThread.scrollTop = els.chatThread.scrollHeight;
+    return div;
+  }
+
+  const card = document.createElement("div");
+  card.className = "msg-assistant";
+  const sources = extra.sources || [];
+  const answerHtml = renderFormattedAnswer(content, sources);
+
+  const sourcesHtml = sources.length
+    ? `
+      <div class="sources-box">
+        <div class="sources-label">Sources</div>
+        ${sources
+          .map(
+            (s) => `
+            <button type="button" class="source-item" data-note-id="${escapeHtml(s.note_id)}">
+              <span class="source-left">
+                <span class="source-idx">${String(s.index).padStart(2, "0")}</span>
+                <span class="source-meta">${escapeHtml(s.section)} · ${escapeHtml(s.note_filename)}</span>
+              </span>
+              <span class="source-score">${s.similarity.toFixed(2)} ↗</span>
+            </button>
+          `
+          )
+          .join("")}
+      </div>
+    `
+    : "";
+
+  card.innerHTML = `
+    <div class="msg-assistant-head">
+      <span class="msg-brand">kith<span class="wordmark-dot">.</span></span>
+      <span class="mono">${escapeHtml(extra.scopeLabel || "All notes")}</span>
+    </div>
+    <div class="msg-prose">${answerHtml}</div>
+    ${sourcesHtml}
+    <div class="msg-footer">
+      <button type="button" class="copy-btn">Copy answer</button>
+    </div>
+  `;
+
+  card.querySelectorAll(".cite-badge, .source-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetNoteId = btn.dataset.noteId;
+      if (targetNoteId) {
+        switchView("library");
+        openNoteDrawer(targetNoteId);
+      }
+    });
+  });
+
+  const copyBtn = card.querySelector(".copy-btn");
+  copyBtn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(content);
+      copyBtn.textContent = "Copied";
+      setTimeout(() => {
+        copyBtn.textContent = "Copy answer";
+      }, 1500);
+    } catch {
+      copyBtn.textContent = "Copy failed";
+    }
+  });
+
+  els.chatThread.appendChild(card);
+  els.chatThread.scrollTop = els.chatThread.scrollHeight;
+  return card;
+}
+
+async function submitChat(queryText) {
+  const query = queryText.trim();
+  if (!query || state.isChatting) return;
+
+  state.isChatting = true;
+  els.chatSendBtn.disabled = true;
+  els.chatInput.value = "";
+  autoSizeComposer();
+
+  appendChatMessage("user", query);
+  const loadingCard = document.createElement("div");
+  loadingCard.className = "msg-assistant";
+  loadingCard.innerHTML = `<div class="msg-prose muted-text">Retrieving note chunks...</div>`;
+  els.chatThread.appendChild(loadingCard);
+  els.chatThread.scrollTop = els.chatThread.scrollHeight;
+
+  try {
+    const scope = parseChatScope();
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        query,
+        category_filter: scope.category_filter,
+        note_id_filter: scope.note_id_filter,
+      }),
+    });
+    loadingCard.remove();
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      appendChatMessage("assistant", errData.detail || "Unable to complete RAG query.", {
+        sources: [],
+        scopeLabel: "Error",
+      });
+      return;
+    }
+    const data = await res.json();
+    appendChatMessage("assistant", data.answer, {
+      sources: data.sources,
+      scopeLabel: data.scope_label,
+    });
+  } catch (err) {
+    loadingCard.remove();
+    appendChatMessage("assistant", "Network error while querying notes.", {
+      sources: [],
+      scopeLabel: "Error",
+    });
+  } finally {
+    state.isChatting = false;
+    els.chatSendBtn.disabled = false;
+  }
+}
+
+function autoSizeComposer() {
+  els.chatInput.style.height = "auto";
+  els.chatInput.style.height = `${Math.min(120, els.chatInput.scrollHeight)}px`;
+}
+
+function setPipelineStage(activeStage) {
+  const stages = ["extract", "classify", "embed", "indexed"];
+  const activeIdx = stages.indexOf(activeStage);
+  els.pipelineCard.querySelectorAll(".pipeline-step").forEach((stepEl) => {
+    const idx = stages.indexOf(stepEl.dataset.stage);
+    stepEl.classList.remove("is-active", "is-done");
+    if (activeIdx === -1) return;
+    if (activeStage === "indexed") {
+      stepEl.classList.add("is-done");
+    } else if (idx < activeIdx) {
+      stepEl.classList.add("is-done");
+    } else if (idx === activeIdx) {
+      stepEl.classList.add("is-active");
+    }
+  });
+}
+
+function showIngestResult(note) {
+  els.resultTitle.textContent = `${note.title} (${note.filename})`;
+  els.resultSummary.textContent = note.summary;
+  els.resultMeta.textContent = `${note.category} · ${note.topic_tag} · ${note.chunk_count} chunks · ${note.keywords.join(", ")}`;
+  els.ingestResultCard.classList.remove("hidden");
+  els.resultViewBtn.onclick = async () => {
+    switchView("library");
+    await fetchTree();
+    openNoteDrawer(note.id);
+  };
+}
+
+function showFeedback(el, message, isError = false) {
+  el.textContent = message;
+  el.classList.toggle("is-error", isError);
+  el.classList.remove("hidden");
+}
+
+async function handleFileUpload(file) {
+  if (!file) return;
+  els.uploadFeedback.classList.add("hidden");
+  els.ingestResultCard.classList.add("hidden");
+
+  setPipelineStage("extract");
+  const timerClassify = setTimeout(() => setPipelineStage("classify"), 250);
+  const timerEmbed = setTimeout(() => setPipelineStage("embed"), 650);
+
+  const formData = new FormData();
+  formData.append("file", file);
+
+  try {
+    const res = await fetch("/api/notes/upload", { method: "POST", body: formData });
+    clearTimeout(timerClassify);
+    clearTimeout(timerEmbed);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      setPipelineStage("");
+      showFeedback(els.uploadFeedback, err.detail || "Upload failed.", true);
+      return;
+    }
+    const note = await res.json();
+    setPipelineStage("indexed");
+    showIngestResult(note);
+    await fetchTree();
+  } catch (err) {
+    clearTimeout(timerClassify);
+    clearTimeout(timerEmbed);
+    setPipelineStage("");
+    showFeedback(els.uploadFeedback, "Network error during upload.", true);
+  } finally {
+    els.fileInput.value = "";
+  }
+}
+
+function bindEvents() {
+  els.tabLibrary.addEventListener("click", () => switchView("library"));
+  els.tabIngest.addEventListener("click", () => switchView("ingest"));
+  els.newNoteBtn.addEventListener("click", () => {
+    switchView("ingest");
+    els.noteTitleInput.focus();
+  });
+  els.composerAttachBtn.addEventListener("click", () => switchView("ingest"));
+  els.ingestBackBtn.addEventListener("click", () => switchView("library"));
+
+  // Global ⌘K / Ctrl+K shortcut and Escape handling
+  document.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      switchView("library");
+      els.searchInput.focus();
+      els.searchInput.select();
+    } else if (e.key === "Escape") {
+      if (els.readerDrawer.classList.contains("is-open")) {
+        closeNoteDrawer();
+      } else if (document.activeElement === els.searchInput && els.searchInput.value) {
+        els.searchInput.value = "";
+        runSearch("");
+      }
+    }
+  });
+
+  els.searchInput.addEventListener("input", () => {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = setTimeout(() => runSearch(els.searchInput.value), 180);
+  });
+
+  els.searchClearBtn.addEventListener("click", () => {
+    els.searchInput.value = "";
+    runSearch("");
+    els.searchInput.focus();
+  });
+
+  els.searchResetLink.addEventListener("click", () => {
+    els.searchInput.value = "";
+    runSearch("");
+  });
+
+  els.searchModeToggle.addEventListener("click", () => {
+    state.searchMode = state.searchMode === "semantic" ? "keyword" : "semantic";
+    const isSemantic = state.searchMode === "semantic";
+    els.searchModeToggle.textContent = isSemantic ? "Semantic" : "Keyword";
+    els.searchModeToggle.classList.toggle("is-semantic", isSemantic);
+    els.searchModeToggle.setAttribute("aria-pressed", String(isSemantic));
+    if (els.searchInput.value.trim()) {
+      runSearch(els.searchInput.value);
+    }
+  });
+
+  els.categoryFilterSelect.addEventListener("change", () => {
+    state.categoryFilter = els.categoryFilterSelect.value;
+    renderTree();
+  });
+
+  els.sortSelect.addEventListener("change", () => {
+    state.sort = els.sortSelect.value;
+    fetchTree();
+  });
+
+  els.stripOpenBtn.addEventListener("click", () => {
+    if (state.selectedNoteId) openNoteDrawer(state.selectedNoteId);
+  });
+
+  els.chatScopeSelect.addEventListener("change", () => {
+    state.chatScope = els.chatScopeSelect.value;
+  });
+
+  els.chatInput.addEventListener("input", autoSizeComposer);
+  els.chatInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      submitChat(els.chatInput.value);
+    }
+  });
+
+  els.chatForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    submitChat(els.chatInput.value);
+  });
+
+  document.querySelectorAll(".suggestion-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      submitChat(chip.dataset.prompt || "");
+    });
+  });
+
+  // Dropzone & file input
+  els.fileDropzone.addEventListener("click", () => els.fileInput.click());
+  els.fileDropzone.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      els.fileInput.click();
+    }
+  });
+  els.fileInput.addEventListener("change", () => {
+    if (els.fileInput.files && els.fileInput.files[0]) {
+      handleFileUpload(els.fileInput.files[0]);
+    }
+  });
+  els.fileDropzone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    els.fileDropzone.classList.add("is-dragover");
+  });
+  els.fileDropzone.addEventListener("dragleave", () => {
+    els.fileDropzone.classList.remove("is-dragover");
+  });
+  els.fileDropzone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    els.fileDropzone.classList.remove("is-dragover");
+    const file = e.dataTransfer?.files?.[0];
+    if (file) handleFileUpload(file);
+  });
+
+  // Create raw Markdown note
+  els.createNoteForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    els.createFeedback.classList.add("hidden");
+    els.ingestResultCard.classList.add("hidden");
+
+    const title = els.noteTitleInput.value.trim();
+    const category = els.noteCategoryInput.value.trim() || null;
+    const content = els.noteContentInput.value.trim();
+    if (!title || !content) return;
+
+    els.createNoteSubmit.disabled = true;
+    setPipelineStage("classify");
+    const timerEmbed = setTimeout(() => setPipelineStage("embed"), 350);
+
+    try {
+      const res = await fetch("/api/notes/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, content, category }),
+      });
+      clearTimeout(timerEmbed);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setPipelineStage("");
+        showFeedback(els.createFeedback, err.detail || "Failed to create note.", true);
+        return;
+      }
+      const note = await res.json();
+      setPipelineStage("indexed");
+      showIngestResult(note);
+      els.createNoteForm.reset();
+      await fetchTree();
+    } catch {
+      clearTimeout(timerEmbed);
+      setPipelineStage("");
+      showFeedback(els.createFeedback, "Network error while saving note.", true);
+    } finally {
+      els.createNoteSubmit.disabled = false;
+    }
+  });
+
+  // Reader drawer actions
+  els.drawerCloseBtn.addEventListener("click", closeNoteDrawer);
+  els.drawerBackdrop.addEventListener("click", closeNoteDrawer);
+
+  els.drawerAskBtn.addEventListener("click", () => {
+    if (!state.drawerNoteId) return;
+    const scopeVal = `note:${state.drawerNoteId}`;
+    state.chatScope = scopeVal;
+    els.chatScopeSelect.value = scopeVal;
+    closeNoteDrawer();
+    switchView("library");
+    els.chatInput.focus();
+  });
+
+  els.drawerReindexBtn.addEventListener("click", async () => {
+    if (!state.drawerNoteId) return;
+    els.drawerReindexBtn.disabled = true;
+    els.drawerReindexBtn.textContent = "Re-indexing...";
+    try {
+      const res = await fetch(`/api/notes/${encodeURIComponent(state.drawerNoteId)}/reindex`, {
+        method: "POST",
+      });
+      if (res.ok) {
+        await fetchTree();
+        await openNoteDrawer(state.drawerNoteId);
+      }
+    } finally {
+      els.drawerReindexBtn.disabled = false;
+      els.drawerReindexBtn.textContent = "Re-index";
+    }
+  });
+
+  els.drawerDeleteBtn.addEventListener("click", () => {
+    els.drawerDeleteConfirm.classList.remove("hidden");
+  });
+  els.drawerDeleteCancel.addEventListener("click", () => {
+    els.drawerDeleteConfirm.classList.add("hidden");
+  });
+  els.drawerDeleteYes.addEventListener("click", async () => {
+    if (!state.drawerNoteId) return;
+    const targetId = state.drawerNoteId;
+    const res = await fetch(`/api/notes/${encodeURIComponent(targetId)}`, { method: "DELETE" });
+    if (res.ok) {
+      closeNoteDrawer();
+      if (state.selectedNoteId === targetId) state.selectedNoteId = null;
+      await fetchTree();
+      if (state.searchQuery) await runSearch(state.searchQuery);
+    }
+  });
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  bindEvents();
+  try {
+    await fetchTree();
+  } catch (err) {
+    console.error("Failed to initialize kith. workspace:", err);
+  }
+});
