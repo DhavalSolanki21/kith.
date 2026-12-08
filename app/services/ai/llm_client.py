@@ -140,25 +140,35 @@ class LLMClient:
         if self.settings.groq_model != "llama-3.1-8b-instant":
             models_to_try.append("llama-3.1-8b-instant")
 
-        client = Groq(api_key=self.settings.groq_api_key, timeout=timeout)
         last_exc: Exception | None = None
-        for model_name in models_to_try:
-            try:
-                kwargs: dict = {
-                    "model": model_name,
-                    "messages": messages,
-                    "temperature": temperature,
-                }
-                if json_mode:
-                    kwargs["response_format"] = {"type": "json_object"}
-                completion = client.chat.completions.create(**kwargs)
-                content = completion.choices[0].message.content
-                if not content:
-                    raise LLMError(f"Groq model '{model_name}' returned an empty completion.")
-                return content.strip()
-            except Exception as exc:
-                logger.warning("Groq model '%s' failed: %s", model_name, exc)
-                last_exc = exc
+        try:
+            with httpx.Client(timeout=timeout) as http_client:
+                client = Groq(
+                    api_key=self.settings.groq_api_key,
+                    http_client=http_client,
+                    timeout=timeout,
+                )
+                for model_name in models_to_try:
+                    try:
+                        kwargs: dict = {
+                            "model": model_name,
+                            "messages": messages,
+                            "temperature": temperature,
+                        }
+                        if json_mode:
+                            kwargs["response_format"] = {"type": "json_object"}
+                        completion = client.chat.completions.create(**kwargs)
+                        content = completion.choices[0].message.content
+                        if not content:
+                            raise LLMError(f"Groq model '{model_name}' returned an empty completion.")
+                        return content.strip()
+                    except Exception as exc:
+                        logger.warning("Groq model '%s' failed: %s", model_name, exc)
+                        last_exc = exc
+        except LLMError:
+            raise
+        except Exception as exc:
+            last_exc = exc
 
         raise LLMError(f"Groq API request failed: {last_exc}") from last_exc
 
