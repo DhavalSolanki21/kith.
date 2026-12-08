@@ -19,19 +19,23 @@ data/
 *.log
 debug.log
 
-# OS / Editor / Local Agent Harness Files
-.DS_Store
-Thumbs.db
-.taste-skill/
-shots/
+# Build, Planning & Local Agent Harness Files (excluded from GitHub repo)
+SPEC.md
+PRD.md
+progress.txt
+.gsd/
 .agent/
 .agents/
 .gemini/
-.gsd/examples/
-.gsd/templates/
 adapters/
 scripts/
 GSD-STYLE.md
 PROJECT_RULES.md
 VERSION
 model_capabilities.yaml
+
+# OS / Editor / Verification Artifacts
+.DS_Store
+Thumbs.db
+.taste-skill/
+shots/

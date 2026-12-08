@@ -186,6 +186,48 @@ def test_grounded_rag_chat_with_scope_filtering_and_note_lifecycle(api_client: T
     assert missing_res.status_code == 404
 
 
+def test_resume_section_extraction_and_project_counting_query(api_client: TestClient) -> None:
+    resume_txt = (
+        b"Dhaval Solanki\n"
+        b"PROFESSIONAL SUMMARY\n"
+        b"Backend and AI/ML engineer building FastAPI and scikit-learn systems.\n"
+        b"TECHNICAL SKILLS\n"
+        b"Programming:Python, SQL, JavaScript\n"
+        b"PROJECTS\n"
+        b"JusticeWatch - Judicial Case Analytics Platform\n"
+        b"Python, Django, React, SQLite\n"
+        b"Nexora - Predictive Analytics Platform\n"
+        b"Python, FastAPI, scikit-learn\n"
+        b"InfoManage - Student CRM and Document Vault\n"
+        b"Python, Django, SQLite\n"
+        b"EDUCATION\n"
+        b"B.E. in AI and Data Science2028\n"
+    )
+    up_res = api_client.post(
+        "/api/notes/upload",
+        files={"file": ("resume.txt", resume_txt, "text/plain")},
+    )
+    assert up_res.status_code == 201
+    note = up_res.json()
+    assert "## PROJECTS" in note["content"]
+    assert "Programming: Python" in note["content"]
+    assert note["chunk_count"] >= 3
+
+    chat_res = api_client.post(
+        "/api/chat",
+        json={
+            "query": "can you tell how much projects I have in this resume?",
+            "note_id_filter": note["id"],
+        },
+    )
+    assert chat_res.status_code == 200
+    data = chat_res.json()
+    assert len(data["sources"]) >= 1
+    assert data["sources"][0]["section"] == "PROJECTS"
+    assert "JusticeWatch" in data["sources"][0]["snippet"]
+    assert "InfoManage" in data["sources"][0]["snippet"]
+
+
 def test_workspace_html_and_health_endpoints(api_client: TestClient) -> None:
     html_res = api_client.get("/")
     assert html_res.status_code == 200

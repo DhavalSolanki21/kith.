@@ -16,6 +16,7 @@ class TextChunk:
 
 _MD_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 _SECTION_SIGN_RE = re.compile(r"^(§\s*\d+(?:\.\d+)*[^\n]*?)\s*$")
+_ALL_CAPS_HEADING_RE = re.compile(r"^[A-Z][A-Z0-9 &,/()-]{2,60}$")
 
 
 def count_tokens(text: str) -> int:
@@ -32,6 +33,15 @@ def _detect_heading(line: str) -> str | None:
     sec_match = _SECTION_SIGN_RE.match(stripped)
     if sec_match:
         return sec_match.group(1).strip()[:120]
+    if (
+        4 <= len(stripped) <= 64
+        and not any(ch.islower() for ch in stripped)
+        and not stripped.endswith(".")
+        and "|" not in stripped
+        and _ALL_CAPS_HEADING_RE.match(stripped)
+        and sum(1 for ch in stripped if ch.isalpha()) >= 3
+    ):
+        return stripped[:120]
     return None
 
 

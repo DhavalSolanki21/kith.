@@ -155,7 +155,7 @@ class LLMClient:
             with httpx.Client(timeout=timeout) as client:
                 response = client.post(
                     url,
-                    params={"key": self.settings.gemini_api_key},
+                    headers={"x-goog-api-key": self.settings.gemini_api_key or ""},
                     json=payload,
                 )
                 response.raise_for_status()
@@ -170,5 +170,9 @@ class LLMClient:
             return text
         except LLMError:
             raise
+        except httpx.HTTPStatusError as exc:
+            raise LLMError(
+                f"Gemini API request failed with HTTP {exc.response.status_code}."
+            ) from exc
         except Exception as exc:
-            raise LLMError(f"Gemini API request failed: {exc}") from exc
+            raise LLMError(f"Gemini API request failed: {type(exc).__name__}") from exc

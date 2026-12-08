@@ -9,6 +9,8 @@ from pypdf import PdfReader
 
 SUPPORTED_EXTENSIONS = {".md", ".txt", ".pdf"}
 
+_ALL_CAPS_HEADING_RE = re.compile(r"^[A-Z][A-Z0-9 &,/()-]{2,60}$")
+
 
 @dataclass(frozen=True)
 class ExtractedDocument:
@@ -31,43 +33,75 @@ def _infer_title(filename: str, content: str) -> str:
     return stem[:200] or "Untitled Note"
 
 
+def _clean_pdf_line(line: str) -> str:
+    """Normalize common pypdf spacing glitches and bullet characters."""
+    cleaned = line.strip()
+    # Normalize bullet symbols into clean Markdown list markers
+    cleaned = re.sub(r"^[•●▪◦]\s*", "- ", cleaned)
+    # Add space after 'Label:Value' (avoiding URLs like http:// or https://)
+    cleaned = re.sub(
+        r"^([A-Za-z][A-Za-z0-9 &/+()-]{1,32}):(?!//)([A-Za-z0-9])",
+        r"\1: \2",
+        cleaned,
+    )
+    # Separate glued trailing years or link labels from PDF span merges
+    cleaned = re.sub(r"([a-z])((?:19|20)\d{2})\b", r"\1 \2", cleaned)
+    cleaned = re.sub(r"([a-z])(GitHub|LinkedIn)\b", r"\1 — \2", cleaned)
+    cleaned = re.sub(r"\b(Limited|Ltd\.|Inc\.|Corp\.)([A-Z][a-z])", r"\1, \2", cleaned)
+    return cleaned
+
+
+def _is_all_caps_heading(line: str) -> bool:
+    if len(line) < 4 or len(line) > 64:
+        return False
+    if any(ch.islower() for ch in line):
+        return False
+    if line.endswith(".") or "|" in line or "@" in line:
+        return False
+    if not _ALL_CAPS_HEADING_RE.match(line):
+        return False
+    alpha_count = sum(1 for ch in line if ch.isalpha())
+    return alpha_count >= 3
+
+
+def _should_join_wrapped_lines(prev_line: str, curr_line: str) -> bool:
+    """Join lines only when prev_line clearly wrapped mid-sentence."""
+    if not prev_line or not curr_line:
+        return False
+    if prev_line.startswith(("#", "§", "- ", "* ")) or "|" in prev_line:
+        return False
+    if curr_line.startswith(("#", "§", "- ", "* ")) or _is_all_caps_heading(curr_line):
+        return False
+    if prev_line[-1] in ".!?:;)" or prev_line[-1].isdigit():
+        return False
+    return curr_line[0].islower()
+
+
 def _normalize_extracted_lines(raw_text: str) -> str:
-    """Reflow wrapped PDF prose lines while preserving headings, bullets, and paragraphs."""
+    """Reflow wrapped PDF prose lines while preserving headings, bullets, and sections."""
     normalized = raw_text.replace("\r\n", "\n").replace("\r", "\n")
     normalized = re.sub(r"-\n([a-z])", r"\1", normalized)
-    blocks = re.split(r"\n{2,}", normalized)
-    cleaned_blocks: list[str] = []
 
-    for block in blocks:
-        lines = [line.strip() for line in block.splitlines() if line.strip()]
-        if not lines:
+    raw_lines = [_clean_pdf_line(ln) for ln in normalized.splitlines()]
+    lines = [ln for ln in raw_lines if ln]
+    if not lines:
+        return ""
+
+    rebuilt: list[str] = []
+    for line in lines:
+        if _is_all_caps_heading(line):
+            heading = f"## {line}"
+            if rebuilt and rebuilt[-1] != "":
+                rebuilt.append("")
+            rebuilt.append(heading)
             continue
 
-        rebuilt: list[str] = []
-        buffer: list[str] = []
+        if rebuilt and _should_join_wrapped_lines(rebuilt[-1], line):
+            rebuilt[-1] = f"{rebuilt[-1]} {line}"
+        else:
+            rebuilt.append(line)
 
-        def flush_buffer() -> None:
-            if buffer:
-                rebuilt.append(" ".join(buffer))
-                buffer.clear()
-
-        for line in lines:
-            is_heading = (
-                line.startswith("#")
-                or line.startswith("§")
-                or bool(re.match(r"^(?:Section|SECTION)\s+\d+", line))
-            )
-            is_bullet = bool(re.match(r"^([-*+•]|\d+[.)])\s+", line))
-            if is_heading or is_bullet:
-                flush_buffer()
-                rebuilt.append(line)
-            else:
-                buffer.append(line)
-
-        flush_buffer()
-        cleaned_blocks.append("\n".join(rebuilt))
-
-    return "\n\n".join(cleaned_blocks).strip()
+    return "\n".join(rebuilt).strip()
 
 
 def extract_text_from_bytes(filename: str, data: bytes) -> ExtractedDocument:
@@ -100,6 +134,9 @@ def extract_text_from_bytes(filename: str, data: bytes) -> ExtractedDocument:
     content = content.replace("\r\n", "\n").replace("\r", "\n").strip()
     if not content:
         raise ValueError("Uploaded note has no text content.")
+
+    if ext == ".txt":
+        content = _normalize_extracted_lines(content)
 
     return ExtractedDocument(
         title=_infer_title(filename, content),

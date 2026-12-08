@@ -13,7 +13,7 @@ from app.services.ai.llm_client import LLMClient, LLMError
 logger = logging.getLogger(__name__)
 
 
-def _format_snippet(text: str, *, section: str = "", max_chars: int = 300) -> str:
+def _format_snippet(text: str, *, section: str = "", max_chars: int = 600) -> str:
     cleaned = re.sub(r"(?m)^#{1,6}\s+", "", text)
     if section:
         cleaned = re.sub(rf"^\s*{re.escape(section)}\s*", "", cleaned, count=1)
@@ -21,6 +21,36 @@ def _format_snippet(text: str, *, section: str = "", max_chars: int = 300) -> st
     if len(collapsed) <= max_chars:
         return collapsed
     return collapsed[: max_chars - 1].rstrip() + "…"
+
+
+def _is_holistic_or_count_query(query: str) -> bool:
+    lower = query.lower()
+    triggers = (
+        "how many",
+        "how much",
+        "list all",
+        "summarize",
+        "summary",
+        "overview",
+        "this resume",
+        "my resume",
+        "this note",
+        "this document",
+        "all projects",
+    )
+    return any(t in lower for t in triggers)
+
+
+def _lexical_boost_score(query: str, chunk: RetrievedChunk) -> float:
+    """Small lexical match boost for section titles and exact keywords."""
+    terms = [t.lower() for t in re.findall(r"[A-Za-z0-9]{3,}", query)]
+    if not terms:
+        return chunk.similarity
+    haystack = f"{chunk.title} {chunk.section} {chunk.text}".lower()
+    hits = sum(1 for t in terms if t in haystack)
+    section_hits = sum(1 for t in terms if t in chunk.section.lower())
+    boost = min(0.45, hits * 0.03 + section_hits * 0.28)
+    return min(1.0, round(chunk.similarity + boost, 4))
 
 
 class ChatService:
@@ -33,7 +63,7 @@ class ChatService:
         vector_repo: VectorRepository,
         embedding_service: EmbeddingService,
         llm_client: LLMClient | None = None,
-        top_k: int = 5,
+        top_k: int = 6,
     ) -> None:
         self.note_repo = note_repo
         self.vector_repo = vector_repo
@@ -51,7 +81,7 @@ class ChatService:
         query_embedding = self.embedding_service.embed_query(request.query)
         raw_chunks = self.vector_repo.query_similar(
             query_embedding,
-            top_k=max(self.top_k + 3, 8),
+            top_k=max(self.top_k + 4, 12),
             category_filter=request.category_filter,
             note_id_filter=request.note_id_filter,
         )
@@ -67,9 +97,17 @@ class ChatService:
                 grounded=True,
             )
 
-        sorted_chunks = sorted(raw_chunks, key=lambda c: c.similarity, reverse=True)
-        relevant = [c for c in sorted_chunks if c.similarity >= 0.18]
-        ordered_chunks = (relevant or sorted_chunks)[: self.top_k]
+        reranked = sorted(
+            raw_chunks,
+            key=lambda c: _lexical_boost_score(request.query, c),
+            reverse=True,
+        )
+        # When scoped to a single note or holistic/counting query, retain all retrieved sections of top match
+        if request.note_id_filter or _is_holistic_or_count_query(request.query):
+            ordered_chunks = reranked[: max(self.top_k, 8)]
+        else:
+            relevant = [c for c in reranked if _lexical_boost_score(request.query, c) >= 0.14]
+            ordered_chunks = (relevant or reranked[:3])[: self.top_k]
 
         notes_map = self.note_repo.get_notes_by_ids([c.note_id for c in ordered_chunks])
 
@@ -123,6 +161,7 @@ class ChatService:
         fallback_answer = self._extractive_fallback(
             chunks=ordered_chunks,
             sources=sources,
+            is_scoped=bool(request.note_id_filter),
         )
         return ChatResponse(
             answer=fallback_answer,
@@ -151,15 +190,16 @@ class ChatService:
         *,
         chunks: list[RetrievedChunk],
         sources: list[ChatSource],
+        is_scoped: bool = False,
     ) -> str:
         top_sim = chunks[0].similarity if chunks else 0.0
-        if top_sim < 0.18:
+        if not is_scoped and top_sim < 0.08:
             return (
                 "Your notes do not contain enough information to answer this question "
                 f"with confidence (highest match: {top_sim:.2f})."
             )
 
         lines = []
-        for source in sources[:3]:
+        for source in sources[:4]:
             lines.append(f"- **{source.section}** — {source.snippet} [{source.index}]")
         return "\n".join(lines)

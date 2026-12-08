@@ -50,19 +50,33 @@ _CATEGORY_SYNONYMS: dict[str, tuple[str, ...]] = {
         "design",
         "workflow",
     ),
+    "Profile & Resume": (
+        "resume",
+        "curriculum vitae",
+        "professional summary",
+        "technical skills",
+        "experience",
+        "education",
+        "certifications",
+        "intern",
+        "bachelor",
+        "diploma",
+    ),
 }
 
 _STOPWORDS = {
-    "about", "after", "all", "also", "and", "any", "are", "because", "between",
-    "both", "but", "can", "category", "core", "could", "did", "does", "during",
-    "each", "first", "for", "from", "get", "had", "has", "have", "her", "here",
-    "his", "how", "into", "its", "just", "key", "let", "main", "may", "more",
-    "most", "new", "not", "note", "notes", "now", "only", "other", "our", "out",
-    "over", "overview", "per", "put", "section", "see", "she", "should", "since",
-    "some", "such", "summary", "than", "that", "the", "their", "them", "then",
-    "there", "these", "they", "this", "through", "title", "too", "two", "under",
-    "use", "used", "using", "very", "was", "way", "what", "when", "where",
-    "which", "while", "who", "will", "with", "without", "would", "you", "your",
+    "about", "achievements", "after", "all", "also", "and", "any", "are",
+    "because", "between", "both", "but", "can", "category", "certifications",
+    "core", "could", "did", "does", "during", "each", "education", "experience",
+    "first", "for", "from", "get", "had", "has", "have", "her", "here", "his",
+    "how", "into", "its", "just", "key", "let", "main", "may", "more", "most",
+    "new", "not", "note", "notes", "now", "only", "other", "our", "out", "over",
+    "overview", "per", "professional", "projects", "put", "section", "see",
+    "she", "should", "since", "skills", "some", "such", "summary", "technical",
+    "than", "that", "the", "their", "them", "then", "there", "these", "they",
+    "this", "through", "title", "too", "two", "under", "use", "used", "using",
+    "very", "was", "way", "what", "when", "where", "which", "while", "who",
+    "will", "with", "without", "would", "you", "your",
 }
 
 
@@ -212,6 +226,7 @@ class MetadataService:
             ("FastAPI", ("fastapi", "uvicorn", "dependency injection")),
             ("SQLAlchemy", ("sqlalchemy", "sqlite", "postgresql", "session")),
             ("Reading", ("reading", "book", "essay")),
+            ("Resume", ("resume", "professional summary", "technical skills", "education")),
         ]
         best_tag = None
         best_score = 0
