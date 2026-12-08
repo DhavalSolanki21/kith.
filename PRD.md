@@ -42,7 +42,7 @@
 ---
 
 ## Task 3: LLM Client, Structured Metadata Extraction & Category Consolidation
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Relevant Global Skill**: `None (Python/Pydantic/LLM client layer — no matching skill in ~/.gemini/config/skills/)`
 - **Objective**: Implement configurable Groq + Gemini LLM client (`app/services/llm_client.py`) and strict Pydantic v2 `NoteMetadataExtraction` extraction with existing-category consolidation and deterministic offline fallback when API keys are absent or calls fail.
 - **Files to Create**:
