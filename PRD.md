@@ -90,7 +90,7 @@
 ---
 
 ## Task 6: Grounded RAG Chat Service with Scope Filtering & Inline Citations
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Relevant Global Skill**: `None (Python/RAG chat orchestration — no matching skill in ~/.gemini/config/skills/)`
 - **Objective**: Implement `ChatRequest`, `ChatSource`, `ChatResponse` schemas and `ChatService` enforcing strict source-grounded answers, `[1]` `[2]` inline citations, folder/note Chroma `where` filters, and explicit insufficient-context handling.
 - **Files to Create**:
