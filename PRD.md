@@ -146,7 +146,7 @@
 ---
 
 ## Task 9: Comprehensive `pytest` Suite, `README.md` & Full Verification
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Relevant Global Skills**: `design-taste-frontend`, `empirical-validation`, `verifier`
 - **Objective**: Complete `tests/test_api_integration.py` covering all FastAPI endpoints end-to-end, author `README.md` with setup & architecture documentation, run the full `pytest` suite, and verify the live running app + UI via GSD `/verify`.
 - **Files to Create / Update**:

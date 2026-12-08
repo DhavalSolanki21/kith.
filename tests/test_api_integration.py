@@ -1,0 +1,194 @@
+"""End-to-end FastAPI integration tests for ingestion, tree, search, and grounded RAG chat."""
+
+from fastapi.testclient import TestClient
+
+
+def _build_minimal_pdf(text: str) -> bytes:
+    """Construct a valid single-page PDF byte payload containing ASCII text."""
+    escaped = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    stream = f"BT /F1 12 Tf 72 720 Td ({escaped}) Tj ET".encode("latin-1")
+    objects = [
+        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+        b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+        (
+            b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n"
+        ),
+        b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+        (
+            f"5 0 obj << /Length {len(stream)} >>\nstream\n".encode("latin-1")
+            + stream
+            + b"\nendstream endobj\n"
+        ),
+    ]
+    header = b"%PDF-1.4\n"
+    offsets = []
+    body = bytearray(header)
+    for obj in objects:
+        offsets.append(len(body))
+        body.extend(obj)
+    xref_pos = len(body)
+    body.extend(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode("latin-1"))
+    for offset in offsets:
+        body.extend(f"{offset:010d} 00000 n \n".encode("latin-1"))
+    body.extend(
+        (
+            f"trailer << /Size {len(objects) + 1} /Root 1 0 R >>\n"
+            f"startxref\n{xref_pos}\n%%EOF\n"
+        ).encode("latin-1")
+    )
+    return bytes(body)
+
+
+def test_upload_markdown_and_pdf_and_tree_grouping(api_client: TestClient) -> None:
+    md_payload = (
+        b"# Grounded RAG Architecture\n\n"
+        b"## \xc2\xa7 1 Cosine Retrieval\n"
+        b"Embed chunks using all-MiniLM-L6-v2 and rank by cosine similarity.\n"
+    )
+    res_md = api_client.post(
+        "/api/notes/upload",
+        files={"file": ("rag-architecture.md", md_payload, "text/markdown")},
+    )
+    assert res_md.status_code == 201
+    md_note = res_md.json()
+    assert md_note["status"] == "Indexed"
+    assert md_note["category"] == "AI and Machine Learning"
+    assert md_note["chunk_count"] >= 1
+
+    # Second note in Python Engineering via raw Markdown create endpoint
+    res_py = api_client.post(
+        "/api/notes/create",
+        json={
+            "title": "FastAPI Dependency Injection",
+            "content": "# FastAPI\n\n§ 1 Routing\nUse Depends(get_db) for clean session lifecycle.",
+        },
+    )
+    assert res_py.status_code == 201
+    py_note = res_py.json()
+    assert py_note["category"] == "Python Engineering"
+
+    # Upload a PDF file that also classifies into AI/ML and consolidates with existing folder
+    pdf_bytes = _build_minimal_pdf("Section 1 RAG Vectors and ChromaDB Cosine Search")
+    res_pdf = api_client.post(
+        "/api/notes/upload",
+        files={"file": ("vector-paper.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert res_pdf.status_code == 201
+    pdf_note = res_pdf.json()
+    assert pdf_note["file_type"] == "pdf"
+    assert pdf_note["category"] == "AI and Machine Learning"
+
+    # Tree must show 2 consolidated folders and 3 notes total
+    res_tree = api_client.get("/api/notes/tree")
+    assert res_tree.status_code == 200
+    tree = res_tree.json()
+    assert tree["total_notes"] == 3
+    assert tree["total_categories"] == 2
+    folder_counts = {f["name"]: f["note_count"] for f in tree["folders"]}
+    assert folder_counts == {
+        "AI and Machine Learning": 2,
+        "Python Engineering": 1,
+    }
+
+
+def test_semantic_and_keyword_search_endpoints(api_client: TestClient) -> None:
+    api_client.post(
+        "/api/notes/create",
+        json={
+            "title": "HNSW Vector Indexes",
+            "content": "# Vector Store\n\n§ 1 HNSW\nChromaDB builds HNSW proximity graphs for cosine retrieval.",
+        },
+    )
+    api_client.post(
+        "/api/notes/create",
+        json={
+            "title": "SQLite WAL Mode",
+            "content": "# Database\n\n§ 1 WAL\nEnable Write-Ahead Logging in SQLAlchemy for SQLite concurrency.",
+        },
+    )
+
+    sem_res = api_client.get("/api/search", params={"q": "HNSW proximity graphs", "mode": "semantic"})
+    assert sem_res.status_code == 200
+    sem_data = sem_res.json()
+    assert sem_data["mode"] == "semantic"
+    assert sem_data["total"] >= 1
+    assert sem_data["results"][0]["note"]["title"] == "HNSW Vector Indexes"
+    assert sem_data["results"][0]["similarity"] is not None
+
+    kw_res = api_client.get("/api/search", params={"q": "Write-Ahead", "mode": "keyword"})
+    assert kw_res.status_code == 200
+    kw_data = kw_res.json()
+    assert kw_data["mode"] == "keyword"
+    assert kw_data["total"] == 1
+    assert kw_data["results"][0]["note"]["title"] == "SQLite WAL Mode"
+
+
+def test_grounded_rag_chat_with_scope_filtering_and_note_lifecycle(api_client: TestClient) -> None:
+    r1 = api_client.post(
+        "/api/notes/create",
+        json={
+            "title": "RAG Grounding Rules",
+            "content": "# Grounding\n\n§ 2 Citations\nCite every retrieved chunk using numbered brackets [1].",
+        },
+    ).json()
+    r2 = api_client.post(
+        "/api/notes/create",
+        json={
+            "title": "FastAPI Testing",
+            "content": "# Testing\n\n§ 1 Overrides\nUse app.dependency_overrides in pytest integration suites.",
+        },
+    ).json()
+
+    # Scoped by category
+    chat_cat = api_client.post(
+        "/api/chat",
+        json={
+            "query": "How should citations be formatted?",
+            "category_filter": r1["category"],
+        },
+    )
+    assert chat_cat.status_code == 200
+    cat_data = chat_cat.json()
+    assert "[1]" in cat_data["answer"]
+    assert len(cat_data["sources"]) >= 1
+    assert all(src["category"] == r1["category"] for src in cat_data["sources"])
+
+    # Scoped by specific note_id
+    chat_note = api_client.post(
+        "/api/chat",
+        json={
+            "query": "How do pytest integration suites override dependencies?",
+            "note_id_filter": r2["id"],
+        },
+    )
+    assert chat_note.status_code == 200
+    note_data = chat_note.json()
+    assert len(note_data["sources"]) >= 1
+    assert all(src["note_id"] == r2["id"] for src in note_data["sources"])
+
+    # Inspect detail, reindex, and delete
+    detail_res = api_client.get(f"/api/notes/{r1['id']}")
+    assert detail_res.status_code == 200
+    assert detail_res.json()["id"] == r1["id"]
+
+    reindex_res = api_client.post(f"/api/notes/{r1['id']}/reindex")
+    assert reindex_res.status_code == 200
+    assert reindex_res.json()["status"] == "Indexed"
+
+    del_res = api_client.delete(f"/api/notes/{r1['id']}")
+    assert del_res.status_code == 200
+    assert del_res.json()["deleted"] is True
+
+    missing_res = api_client.get(f"/api/notes/{r1['id']}")
+    assert missing_res.status_code == 404
+
+
+def test_workspace_html_and_health_endpoints(api_client: TestClient) -> None:
+    html_res = api_client.get("/")
+    assert html_res.status_code == 200
+    assert "kith" in html_res.text
+
+    health_res = api_client.get("/api/health")
+    assert health_res.status_code == 200
+    assert health_res.json()["status"] == "ok"
