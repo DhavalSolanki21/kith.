@@ -57,7 +57,7 @@
 ---
 
 ## Task 4: Text Extraction, Section-Aware Chunking, Local Embeddings & ChromaDB Repository
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Relevant Global Skill**: `None (Python/AIML embeddings & vector storage — no matching skill in ~/.gemini/config/skills/)`
 - **Objective**: Implement `.md`/`.txt`/`.pdf` text extraction (`pypdf`), section-preserving semantic chunking (`~400` tokens with `50` token overlap), local `sentence-transformers` (`all-MiniLM-L6-v2`) embedding generation, and persistent `chromadb` vector repository.
 - **Files to Create**:
