@@ -87,7 +87,8 @@ a:focus-visible {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  width: 100vw;
+  width: 100%;
+  max-width: 100%;
   background: var(--bg-app);
 }
 
@@ -1526,7 +1527,8 @@ a:focus-visible {
 @media (max-width: 960px) {
   html,
   body {
-    overflow: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
     height: auto;
   }
 
@@ -1535,21 +1537,88 @@ a:focus-visible {
     min-height: 100vh;
   }
 
+  .topbar {
+    height: auto;
+    min-height: var(--topbar-height);
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    gap: 10px;
+  }
+
+  .topbar-search {
+    flex: 1 1 100%;
+    max-width: 100%;
+  }
+
   .workspace-view {
     grid-template-columns: 1fr;
+  }
+
+  .pane {
+    min-width: 0;
+    max-width: 100%;
   }
 
   .pane-left {
     border-right: none;
     border-bottom: 1px solid var(--border-hairline);
-    min-height: 460px;
+    min-height: 420px;
   }
 
   .pane-right {
-    min-height: 480px;
+    min-height: 460px;
+  }
+
+  .pane-subheader {
+    height: auto;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    gap: 8px;
+  }
+
+  .subheader-controls {
+    flex-wrap: wrap;
+  }
+
+  .metadata-strip {
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    gap: 8px;
+  }
+
+  .strip-left {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+
+  .strip-summary {
+    white-space: normal;
   }
 
   .ingest-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .col-topic,
+  .col-updated,
+  .note-table th:nth-child(2),
+  .note-table td:nth-child(2),
+  .note-table th:nth-child(3),
+  .note-table td:nth-child(3) {
+    display: none;
+  }
+
+  .col-name {
+    width: 70%;
+  }
+
+  .col-status {
+    width: 30%;
+  }
+
+  .kbd-hint {
+    display: none;
   }
 }

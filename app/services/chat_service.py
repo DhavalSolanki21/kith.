@@ -22,7 +22,8 @@ Strict rules:
 
 
 def _format_snippet(text: str, max_chars: int = 240) -> str:
-    collapsed = re.sub(r"\s+", " ", text).strip()
+    cleaned = re.sub(r"(?m)^#{1,6}\s+", "", text)
+    collapsed = re.sub(r"\s+", " ", cleaned).strip()
     if len(collapsed) <= max_chars:
         return collapsed
     return collapsed[: max_chars - 1].rstrip() + "…"

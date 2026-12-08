@@ -12,3 +12,4 @@ Initialized: 2026-12-08
 - [Task 7] Implemented seed_notes/ (5 notes), seed_service.py, app/api/deps.py, pages.py, notes.py, search.py, chat.py, and app/main.py (TestClient smoke check passed: 5 notes, 17 chunks, 3 folders).
 - [Task 8] Implemented Warm Paper UI (index.html, styles.css, app.js) with 52px topbar, 64/36 Library split, symmetric 4-column note tree, metadata strip, slide-over reader drawer, scoped RAG assistant, and 4-stage Ingest view (syntax & TestClient checks passed).
 - [Task 9] Added tests/conftest.py, tests/test_api_integration.py, and README.md; full pytest suite passed (11/11 tests passing).
+- [Verify-Prep] Refined 390px/640px responsive breakpoints in styles.css, expanded heuristic stopwords in metadata_service.py, stripped markdown headings in snippets, and verified 11/11 pytest + Playwright Chromium UI checks (0 console errors, 0 overflow at 1440px and 390px).

@@ -52,11 +52,15 @@ _CATEGORY_SYNONYMS: dict[str, tuple[str, ...]] = {
 }
 
 _STOPWORDS = {
-    "about", "after", "also", "because", "between", "could", "first", "from", "have",
-    "into", "more", "most", "notes", "only", "other", "over", "should", "since",
-    "some", "such", "than", "that", "their", "them", "then", "there", "these",
-    "they", "this", "through", "under", "using", "very", "what", "when", "where",
-    "which", "while", "with", "without", "would", "your",
+    "about", "after", "all", "also", "and", "any", "are", "because", "between",
+    "both", "but", "can", "could", "did", "does", "each", "first", "for",
+    "from", "get", "had", "has", "have", "her", "here", "his", "how", "into",
+    "its", "just", "let", "may", "more", "most", "new", "not", "notes", "now",
+    "only", "other", "our", "out", "over", "per", "put", "see", "she",
+    "should", "since", "some", "such", "than", "that", "the", "their", "them",
+    "then", "there", "these", "they", "this", "through", "too", "two", "under",
+    "use", "used", "using", "very", "was", "way", "what", "when", "where",
+    "which", "while", "who", "will", "with", "without", "would", "you", "your",
 }
 
 
