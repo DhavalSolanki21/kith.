@@ -26,7 +26,7 @@
 ---
 
 ## Task 2: SQLAlchemy Database Layer, ORM Models & Note/Category Repository
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Relevant Global Skill**: `None (Python/SQLAlchemy repository layer — no matching skill in ~/.gemini/config/skills/)`
 - **Objective**: Implement the SQLite database engine, session lifecycle, `Category` and `Note` ORM models, Pydantic note schemas, and `NoteRepository` with category normalization/consolidation and tree/keyword queries.
 - **Files to Create**:

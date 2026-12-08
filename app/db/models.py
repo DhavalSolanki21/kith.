@@ -1,0 +1,72 @@
+"""SQLAlchemy ORM models for symmetric categories and knowledge notes."""
+
+from datetime import datetime, timezone
+import uuid
+
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.database import Base
+
+
+def utc_now() -> datetime:
+    """Return timezone-aware UTC timestamp."""
+    return datetime.now(timezone.utc)
+
+
+def generate_uuid() -> str:
+    """Generate a compact UUID4 string identifier."""
+    return str(uuid.uuid4())
+
+
+class Category(Base):
+    """Folder/category grouping notes symmetrically in the knowledge tree."""
+
+    __tablename__ = "categories"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    normalized_name: Mapped[str] = mapped_column(String(120), unique=True, index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    notes: Mapped[list["Note"]] = relationship(
+        "Note",
+        back_populates="category_rel",
+        cascade="all, delete-orphan",
+    )
+
+
+class Note(Base):
+    """Persisted note record with LLM-extracted metadata and indexing status."""
+
+    __tablename__ = "notes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    file_type: Mapped[str] = mapped_column(String(16), nullable=False, default="md")
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+
+    category_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("categories.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    topic_tag: Mapped[str] = mapped_column(String(64), nullable=False, default="General")
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    keywords_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+
+    chunk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="Indexed")
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        onupdate=utc_now,
+        index=True,
+        nullable=False,
+    )
+
+    category_rel: Mapped[Category] = relationship("Category", back_populates="notes")
