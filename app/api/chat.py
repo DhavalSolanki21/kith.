@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends
 
 from app.api.deps import get_chat_service
-from app.schemas.chat import ChatRequest, ChatResponse
+from app.models.schemas import ChatRequest, ChatResponse
 from app.services.chat_service import ChatService
 
 router = APIRouter(prefix="/api", tags=["chat"])

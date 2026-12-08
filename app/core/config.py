@@ -23,15 +23,18 @@ class Settings(BaseSettings):
         default_factory=lambda: ["http://127.0.0.1:8000", "http://localhost:8000"]
     )
 
-    # Relational Database
+    # Relational Database (SQLite or PostgreSQL URL)
     database_url: str = Field(default="sqlite:///./data/kith.db")
 
-    # ChromaDB Vector Store Configuration
-    chroma_mode: Literal["persistent", "http"] = Field(default="persistent")
+    # ChromaDB Vector Store Configuration (persistent, http, or cloud)
+    chroma_mode: Literal["persistent", "http", "cloud"] = Field(default="persistent")
     chroma_persist_dir: str = Field(default="./data/chroma")
     chroma_host: str = Field(default="localhost")
     chroma_port: int = Field(default=8001)
     chroma_ssl: bool = Field(default=False)
+    chroma_api_key: str | None = Field(default=None)
+    chroma_tenant: str | None = Field(default=None)
+    chroma_database: str | None = Field(default=None)
     chroma_collection: str = Field(default="kith_notes")
     chroma_distance_metric: Literal["cosine", "l2", "ip"] = Field(default="cosine")
     chroma_anonymized_telemetry: bool = Field(default=False)

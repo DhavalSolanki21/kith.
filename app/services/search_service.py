@@ -1,36 +1,45 @@
-"""Hybrid semantic (ChromaDB) and keyword (SQLite) note search service."""
+"""Hybrid semantic (ChromaDB) and keyword (relational) note search service."""
 
 import re
 from typing import Literal
 
+from app.models.schemas import SearchResponse, SearchResultItem
 from app.repositories.note_repository import NoteRepository
 from app.repositories.vector_repository import RetrievedChunk, VectorRepository
-from app.schemas.note import SearchResponse, SearchResultItem
-from app.services.embedding_service import EmbeddingService
+from app.services.ai.embedding_service import EmbeddingService
 from app.services.ingestion_service import note_to_summary
 
 
-def _make_snippet(text: str, max_chars: int = 220) -> str:
+def _make_snippet(text: str, *, section: str = "", max_chars: int = 240) -> str:
     cleaned = re.sub(r"(?m)^#{1,6}\s+", "", text)
+    if section:
+        cleaned = re.sub(rf"^\s*{re.escape(section)}\s*", "", cleaned, count=1)
     collapsed = re.sub(r"\s+", " ", cleaned).strip()
     if len(collapsed) <= max_chars:
         return collapsed
     return collapsed[: max_chars - 1].rstrip() + "…"
 
 
-def _keyword_snippet(content: str, summary: str, query: str, max_chars: int = 220) -> str:
-    idx = content.lower().find(query.lower())
+def _keyword_snippet(content: str, summary: str, query: str, max_chars: int = 240) -> str:
+    terms = [t for t in query.strip().split() if t]
+    lower_content = content.lower()
+    idx = lower_content.find(query.lower())
+    if idx == -1 and terms:
+        for term in terms:
+            idx = lower_content.find(term.lower())
+            if idx != -1:
+                break
     if idx == -1:
         return _make_snippet(summary or content, max_chars=max_chars)
     start = max(0, idx - 60)
-    end = min(len(content), idx + len(query) + 140)
+    end = min(len(content), idx + len(query) + 150)
     prefix = "…" if start > 0 else ""
     suffix = "…" if end < len(content) else ""
     return prefix + _make_snippet(content[start:end], max_chars=max_chars) + suffix
 
 
 class SearchService:
-    """Executes semantic cosine retrieval or SQLite keyword fallback search."""
+    """Executes relevance-filtered semantic cosine retrieval or keyword search."""
 
     def __init__(
         self,
@@ -62,7 +71,7 @@ class SearchService:
         query_embedding = self.embedding_service.embed_query(query)
         raw_hits = self.vector_repo.query_similar(
             query_embedding,
-            top_k=max(limit * 4, 20),
+            top_k=max(limit * 4, 24),
         )
 
         best_by_note: dict[str, RetrievedChunk] = {}
@@ -70,11 +79,18 @@ class SearchService:
             if hit.note_id not in best_by_note or hit.similarity > best_by_note[hit.note_id].similarity:
                 best_by_note[hit.note_id] = hit
 
-        ordered_hits = sorted(
+        sorted_hits = sorted(
             best_by_note.values(),
             key=lambda h: h.similarity,
             reverse=True,
-        )[:limit]
+        )
+
+        # Keep genuinely relevant semantic matches (>= 0.20), falling back to top 2 >= 0.12
+        strong_hits = [h for h in sorted_hits if h.similarity >= 0.20]
+        if strong_hits:
+            ordered_hits = strong_hits[:limit]
+        else:
+            ordered_hits = [h for h in sorted_hits if h.similarity >= 0.12][:2]
 
         notes_map = self.note_repo.get_notes_by_ids([h.note_id for h in ordered_hits])
         results: list[SearchResultItem] = []
@@ -87,7 +103,7 @@ class SearchService:
                     note=note_to_summary(note),
                     similarity=round(hit.similarity, 2),
                     matched_section=hit.section,
-                    snippet=_make_snippet(hit.text),
+                    snippet=_make_snippet(hit.text, section=hit.section),
                 )
             )
 

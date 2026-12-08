@@ -1,4 +1,4 @@
-"""ChromaDB repository supporting local PersistentClient and remote HttpClient."""
+"""ChromaDB repository supporting PersistentClient, HttpClient, and CloudClient."""
 
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -8,7 +8,7 @@ from chromadb.api import ClientAPI
 from chromadb.config import Settings as ChromaSettings
 
 from app.core.config import Settings, get_settings
-from app.services.chunking_service import TextChunk
+from app.services.ai.chunking_service import TextChunk
 
 
 @dataclass(frozen=True)
@@ -26,7 +26,7 @@ class RetrievedChunk:
 
 
 class VectorRepository:
-    """Manages ChromaDB chunk vectors and metadata filtering across local or HTTP modes."""
+    """Manages ChromaDB chunk vectors and metadata filtering across persistent, HTTP, and cloud modes."""
 
     def __init__(
         self,
@@ -34,10 +34,13 @@ class VectorRepository:
         collection_name: str | None = None,
         client: ClientAPI | None = None,
         *,
-        mode: Literal["persistent", "http"] = "persistent",
+        mode: Literal["persistent", "http", "cloud"] = "persistent",
         host: str = "localhost",
         port: int = 8001,
         ssl: bool = False,
+        api_key: str | None = None,
+        tenant: str | None = None,
+        database: str | None = None,
         distance_metric: Literal["cosine", "l2", "ip"] = "cosine",
         anonymized_telemetry: bool = False,
     ) -> None:
@@ -50,6 +53,17 @@ class VectorRepository:
 
         if client is not None:
             self.client = client
+        elif mode == "cloud":
+            if not api_key or not tenant or not database:
+                raise ValueError(
+                    "CHROMA_MODE=cloud requires CHROMA_API_KEY, CHROMA_TENANT, and CHROMA_DATABASE."
+                )
+            self.client = chromadb.CloudClient(
+                tenant=tenant,
+                database=database,
+                api_key=api_key,
+                settings=chroma_cfg,
+            )
         elif mode == "http":
             self.client = chromadb.HttpClient(
                 host=host,
@@ -81,6 +95,9 @@ class VectorRepository:
             host=cfg.chroma_host,
             port=cfg.chroma_port,
             ssl=cfg.chroma_ssl,
+            api_key=cfg.chroma_api_key,
+            tenant=cfg.chroma_tenant,
+            database=cfg.chroma_database,
             distance_metric=cfg.chroma_distance_metric,
             anonymized_telemetry=cfg.chroma_anonymized_telemetry,
         )

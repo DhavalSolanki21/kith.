@@ -39,31 +39,34 @@
 kith/
 ├── app/
 │   ├── __init__.py
-│   ├── main.py                     # FastAPI app, lifespan (DB init + seed), static/templates
+│   ├── main.py                     # FastAPI app, lifespan (DB init + seed), CORS, static/templates
 │   ├── core/
 │   │   ├── __init__.py
-│   │   └── config.py               # Pydantic BaseSettings (.env)
+│   │   ├── config.py               # Pydantic BaseSettings (.env), Chroma (persistent/http/cloud), DB URL
+│   │   └── prompts.py              # Centralized LLM system prompts (metadata & grounded RAG)
 │   ├── db/
 │   │   ├── __init__.py
-│   │   ├── database.py             # SQLAlchemy engine, SessionLocal, Base, get_db
-│   │   └── models.py               # Category and Note ORM models
-│   ├── schemas/
+│   │   └── database.py             # SQLAlchemy engine (SQLite & PostgreSQL), SessionLocal, Base, get_db
+│   ├── models/
 │   │   ├── __init__.py
-│   │   ├── note.py                 # NoteMetadataExtraction, NoteCreate, NoteDetail, TreeResponse, SearchResponse
-│   │   └── chat.py                 # ChatRequest, ChatSource, ChatResponse
+│   │   ├── domain.py               # SQLAlchemy ORM models (Category, Note)
+│   │   └── schemas.py              # Pydantic v2 schemas with UTC ISO timestamp serialization
 │   ├── repositories/
 │   │   ├── __init__.py
-│   │   ├── note_repository.py      # SQLite CRUD, category consolidation, tree & keyword queries
-│   │   └── vector_repository.py    # Persistent ChromaDB client, upsert, delete, filtered cosine search
+│   │   ├── note_repository.py      # SQLite/Postgres CRUD, category consolidation, tree & keyword queries
+│   │   └── vector_repository.py    # ChromaDB PersistentClient / HttpClient / CloudClient
 │   ├── services/
 │   │   ├── __init__.py
-│   │   ├── llm_client.py           # Groq & Gemini configurable client + structured JSON + graceful fallback
-│   │   ├── text_extractor.py       # .md, .txt, .pdf (pypdf) extraction + section detection
-│   │   ├── chunking_service.py     # Section-aware ~400-token chunker with 50-token overlap
-│   │   ├── embedding_service.py    # Local all-MiniLM-L6-v2 singleton encoder
+│   │   ├── ai/
+│   │   │   ├── __init__.py
+│   │   │   ├── llm_client.py       # Groq & Gemini configurable client + structured JSON + fallback
+│   │   │   ├── metadata_service.py # NoteMetadataExtraction + category consolidation + rich fallback
+│   │   │   ├── chunking_service.py # Section-aware ~400-token chunker with 50-token overlap
+│   │   │   └── embedding_service.py# Local all-MiniLM-L6-v2 singleton encoder
+│   │   ├── text_extractor.py       # .md, .txt, .pdf (pypdf) normalized extraction + section detection
 │   │   ├── ingestion_service.py    # End-to-end extract -> classify -> chunk -> embed -> store
-│   │   ├── search_service.py       # Semantic (ChromaDB) & keyword (SQLite) search
-│   │   ├── chat_service.py         # Scoped ChromaDB retrieval + grounded RAG prompt + citation mapping
+│   │   ├── search_service.py       # Relevance-filtered Semantic (ChromaDB) & keyword search
+│   │   ├── chat_service.py         # Scoped ChromaDB retrieval + grounded RAG prompt + citations
 │   │   └── seed_service.py         # Startup seeding from seed_notes/ when DB is empty
 │   └── api/
 │       ├── __init__.py

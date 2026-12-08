@@ -1,4 +1,4 @@
-"""SQLAlchemy ORM models for symmetric categories and knowledge notes."""
+"""SQLAlchemy ORM domain models for symmetric categories and knowledge notes."""
 
 from datetime import datetime, timezone
 import uuid
@@ -12,6 +12,13 @@ from app.db.database import Base
 def utc_now() -> datetime:
     """Return timezone-aware UTC timestamp."""
     return datetime.now(timezone.utc)
+
+
+def ensure_utc(dt: datetime) -> datetime:
+    """Attach UTC timezone to naive datetimes returned by SQLite."""
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 def generate_uuid() -> str:

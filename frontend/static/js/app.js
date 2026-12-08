@@ -115,10 +115,18 @@ function splitFilename(filename) {
   };
 }
 
+function parseUtcDate(isoString) {
+  if (!isoString) return null;
+  const raw = String(isoString).trim();
+  const hasTz = /(?:Z|[+-]\d{2}:\d{2})$/i.test(raw);
+  const parsed = new Date(hasTz ? raw : `${raw}Z`);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 function formatRelativeTime(isoString) {
-  const then = new Date(isoString).getTime();
-  if (Number.isNaN(then)) return "just now";
-  const diffSec = Math.max(0, Math.floor((Date.now() - then) / 1000));
+  const date = parseUtcDate(isoString);
+  if (!date) return "just now";
+  const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
   if (diffSec < 60) return "just now";
   const mins = Math.floor(diffSec / 60);
   if (mins < 60) return `${mins}m ago`;
@@ -126,7 +134,19 @@ function formatRelativeTime(isoString) {
   if (hrs < 24) return `${hrs}h ago`;
   const days = Math.floor(hrs / 24);
   if (days < 30) return `${days}d ago`;
-  return new Date(then).toLocaleDateString();
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function formatExactTime(isoString) {
+  const date = parseUtcDate(isoString);
+  if (!date) return "";
+  return date.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function renderSimpleMarkdown(raw) {
@@ -329,7 +349,7 @@ function renderTree() {
         </div>
       </td>
       <td><span class="muted-text mono">—</span></td>
-      <td><span class="muted-text mono">${escapeHtml(formatRelativeTime(folder.updated_at))}</span></td>
+      <td><span class="muted-text mono" title="${escapeHtml(formatExactTime(folder.updated_at))}">${escapeHtml(formatRelativeTime(folder.updated_at))}</span></td>
       <td><span class="muted-text mono">—</span></td>
     `;
     folderTr.addEventListener("click", () => {
@@ -415,7 +435,7 @@ function buildNoteRow(note, opts = {}) {
       </div>
     </td>
     <td><span class="topic-pill">${escapeHtml(note.topic_tag)}</span></td>
-    <td><span class="muted-text mono">${escapeHtml(formatRelativeTime(note.updated_at))}</span></td>
+    <td><span class="muted-text mono" title="${escapeHtml(formatExactTime(note.updated_at))}">${escapeHtml(formatRelativeTime(note.updated_at))}</span></td>
     <td>${statusHtml}</td>
   `;
 
@@ -476,7 +496,8 @@ async function openNoteDrawer(noteId) {
   els.drawerTitle.textContent = note.title;
   els.drawerCategory.textContent = note.category;
   els.drawerTopic.textContent = note.topic_tag;
-  els.drawerChunks.textContent = `${note.chunk_count} chunks · ${formatRelativeTime(note.updated_at)}`;
+  els.drawerChunks.textContent = `${note.chunk_count} chunks · Updated ${formatRelativeTime(note.updated_at)}`;
+  els.drawerChunks.title = `Created ${formatExactTime(note.created_at)} · Updated ${formatExactTime(note.updated_at)}`;
   els.drawerSummary.textContent = note.summary;
   els.drawerKeywords.innerHTML = note.keywords
     .map((kw) => `<span class="kw-chip">${escapeHtml(kw)}</span>`)
@@ -542,8 +563,8 @@ function parseChatScope() {
 }
 
 function renderFormattedAnswer(answerText, sources) {
-  const escaped = escapeHtml(answerText);
-  return escaped.replace(/\[(\d+)\]/g, (_match, numStr) => {
+  const renderedHtml = renderSimpleMarkdown(answerText);
+  return renderedHtml.replace(/\[(\d+)\]/g, (_match, numStr) => {
     const idx = Number(numStr);
     const matchingSource = sources.find((s) => s.index === idx);
     if (!matchingSource) return `[${numStr}]`;

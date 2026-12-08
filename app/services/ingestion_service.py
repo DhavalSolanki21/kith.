@@ -4,18 +4,18 @@ import json
 import re
 
 from app.core.config import Settings, get_settings
-from app.db.models import Note
-from app.repositories.note_repository import NoteRepository
-from app.repositories.vector_repository import VectorRepository
-from app.schemas.note import (
+from app.models.domain import Note, ensure_utc
+from app.models.schemas import (
     CategoryFolder,
     NoteDetailResponse,
     NoteSummaryItem,
     NoteTreeResponse,
 )
-from app.services.chunking_service import chunk_text
-from app.services.embedding_service import EmbeddingService
-from app.services.metadata_service import MetadataService
+from app.repositories.note_repository import NoteRepository
+from app.repositories.vector_repository import VectorRepository
+from app.services.ai.chunking_service import chunk_text
+from app.services.ai.embedding_service import EmbeddingService
+from app.services.ai.metadata_service import MetadataService
 from app.services.text_extractor import extract_text_from_bytes
 
 
@@ -30,7 +30,7 @@ def _parse_keywords(keywords_json: str) -> list[str]:
 
 
 def note_to_summary(note: Note) -> NoteSummaryItem:
-    """Convert a SQLAlchemy Note ORM row into a NoteSummaryItem schema."""
+    """Convert a SQLAlchemy Note ORM row into a NoteSummaryItem schema with UTC timestamps."""
     return NoteSummaryItem(
         id=note.id,
         title=note.title,
@@ -42,8 +42,8 @@ def note_to_summary(note: Note) -> NoteSummaryItem:
         keywords=_parse_keywords(note.keywords_json),
         chunk_count=note.chunk_count,
         status=note.status,
-        created_at=note.created_at,
-        updated_at=note.updated_at,
+        created_at=ensure_utc(note.created_at),
+        updated_at=ensure_utc(note.updated_at),
     )
 
 
@@ -202,7 +202,7 @@ class IngestionService:
         return note_to_detail(updated)
 
     def delete_note(self, note_id: str) -> bool:
-        """Remove note vectors from ChromaDB and record from SQLite."""
+        """Remove note vectors from ChromaDB and record from relational storage."""
         existing = self.note_repo.get_note(note_id)
         if existing is None:
             return False
@@ -216,7 +216,7 @@ class IngestionService:
         total_notes = 0
         for category, notes in grouped:
             total_notes += len(notes)
-            latest_update = max(n.updated_at for n in notes)
+            latest_update = max(ensure_utc(n.updated_at) for n in notes)
             folders.append(
                 CategoryFolder(
                     id=category.id,

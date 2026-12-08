@@ -20,8 +20,9 @@ from app.core.config import get_settings
 from app.db.database import get_session_factory, init_db
 from app.repositories.note_repository import NoteRepository
 from app.repositories.vector_repository import VectorRepository
+from app.services.ai.llm_client import LLMClient
+from app.services.ai.metadata_service import MetadataService
 from app.services.ingestion_service import IngestionService
-from app.services.metadata_service import MetadataService
 from app.services.seed_service import seed_workspace_if_empty
 
 APP_DIR = Path(__file__).resolve().parent
@@ -46,7 +47,7 @@ async def lifespan(_app: FastAPI):
                     note_repo=note_repo,
                     vector_repo=get_vector_repository(),
                     embedding_service=get_embedding_service(),
-                    metadata_service=MetadataService(get_llm_client()),
+                    metadata_service=MetadataService(LLMClient(settings)),
                     settings=settings,
                 )
                 seed_workspace_if_empty(

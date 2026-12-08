@@ -190,3 +190,19 @@
   - `/api/health` verifies live SQLite + ChromaDB + LLM configuration status.
   - `python -m pytest -v` passes 100%.
   - Git branch is `main`, `origin` remote is configured to `https://github.com/DhavalSolanki21/kith..git`, and `git status` is clean.
+
+## Task 12: Architecture Refactor, Chroma Cloud, PostgreSQL Support, UTC Timing & Organized Extraction/Retrieval
+- **Status**: `[x]`
+- **Relevant Global Skills**: `design-taste-frontend`, `empirical-validation`, `verifier`
+- **Objective**:
+  1. Reorganize `app/` cleanly: centralize prompts in `app/core/prompts.py`, split ORM & Pydantic models into `app/models/domain.py` and `app/models/schemas.py`, and move AI services (`chunking_service.py`, `embedding_service.py`, `llm_client.py`, `metadata_service.py`) under `app/services/ai/`.
+  2. Add `CHROMA_MODE=cloud` (`chromadb.CloudClient`) support in `app/core/config.py`, `.env.example`, and `app/repositories/vector_repository.py`.
+  3. Ensure `app/db/database.py` cleanly supports both SQLite (`connect_args={"check_same_thread": False}` only for `sqlite*`) and PostgreSQL (`pool_pre_ping=True`).
+  4. Fix UTC timestamp serialization in `app/models/schemas.py` and `frontend/static/js/app.js` so `Updated` displays accurate relative timing (`just now`, `Xm ago`) rather than timezone-shifted hours.
+  5. Improve text extraction, metadata extraction (richer multi-sentence summaries and technical concept keywords), semantic search relevance filtering, and organized Markdown RAG responses in `frontend/static/js/app.js`.
+- **Acceptance Criteria**:
+  - `app/core/prompts.py`, `app/models/domain.py`, `app/models/schemas.py`, and `app/services/ai/*` exist with zero legacy dead imports.
+  - `VectorRepository` supports `persistent`, `http`, and `cloud` modes cleanly.
+  - `create_engine_for_url("postgresql+psycopg://...")` does not inject SQLite `check_same_thread` or SQLite pragmas.
+  - Newly created/seeded notes display `just now` (not `5h ago`) in `Updated`, and extracted metadata & RAG responses are rich and cleanly formatted.
+  - `python -m pytest -v` passes 100%, `GET /api/health` succeeds, and Playwright UI check passes.

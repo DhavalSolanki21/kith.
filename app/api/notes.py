@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, 
 from app.api.deps import get_ingestion_service, get_note_repository
 from app.core.config import Settings, get_settings
 from app.repositories.note_repository import NoteRepository
-from app.schemas.note import NoteCreateRequest, NoteDetailResponse, NoteTreeResponse
+from app.models.schemas import NoteCreateRequest, NoteDetailResponse, NoteTreeResponse
 from app.services.ingestion_service import IngestionService, note_to_detail
 
 router = APIRouter(prefix="/api/notes", tags=["notes"])

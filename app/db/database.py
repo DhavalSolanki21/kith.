@@ -1,4 +1,4 @@
-"""SQLAlchemy database engine and session management for SQLite."""
+"""SQLAlchemy database engine and session management for SQLite and PostgreSQL."""
 
 from collections.abc import Generator
 from functools import lru_cache
@@ -27,9 +27,15 @@ def _configure_sqlite_pragmas(engine: Engine) -> None:
 
 
 def create_engine_for_url(database_url: str) -> Engine:
-    """Create a configured SQLAlchemy engine for the given database URL."""
-    connect_args = {"check_same_thread": False} if database_url.startswith("sqlite") else {}
-    engine = create_engine(database_url, connect_args=connect_args, future=True)
+    """Create a SQLAlchemy engine supporting both SQLite and PostgreSQL."""
+    is_sqlite = database_url.startswith("sqlite")
+    engine_kwargs: dict = {"future": True}
+    if is_sqlite:
+        engine_kwargs["connect_args"] = {"check_same_thread": False}
+    else:
+        engine_kwargs["pool_pre_ping"] = True
+
+    engine = create_engine(database_url, **engine_kwargs)
     _configure_sqlite_pragmas(engine)
     return engine
 
@@ -55,7 +61,7 @@ def get_session_factory() -> sessionmaker[Session]:
 
 def init_db(engine: Engine | None = None) -> None:
     """Create all database tables if they do not exist."""
-    from app.db import models  # noqa: F401 - register ORM models with Base.metadata
+    from app.models import domain  # noqa: F401 - register ORM models with Base.metadata
 
     target_engine = engine or get_engine()
     Base.metadata.create_all(bind=target_engine)

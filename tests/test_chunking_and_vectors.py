@@ -1,11 +1,15 @@
-"""Unit and integration tests for text extraction, chunking, embeddings, and ChromaDB retrieval."""
+"""Unit and integration tests for extraction, chunking, embeddings, ChromaDB modes, and DB engines."""
 
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
-from app.services.chunking_service import chunk_text
-from app.services.embedding_service import EmbeddingService
-from app.services.text_extractor import extract_text_from_bytes
+import pytest
+
+from app.db.database import create_engine_for_url
 from app.repositories.vector_repository import VectorRepository
+from app.services.ai.chunking_service import chunk_text
+from app.services.ai.embedding_service import EmbeddingService
+from app.services.text_extractor import extract_text_from_bytes
 
 
 def test_text_extraction_preserves_markdown_headings_and_rejects_bad_extensions() -> None:
@@ -15,11 +19,8 @@ def test_text_extraction_preserves_markdown_headings_and_rejects_bad_extensions(
     assert doc.file_type == "md"
     assert "HNSW Graphs" in doc.content
 
-    try:
+    with pytest.raises(ValueError, match="Unsupported file type"):
         extract_text_from_bytes("archive.zip", b"123")
-        assert False, "Expected ValueError for unsupported extension"
-    except ValueError as exc:
-        assert "Unsupported file type" in str(exc)
 
 
 def test_chunking_respects_section_boundaries_and_overlap() -> None:
@@ -34,7 +35,6 @@ def test_chunking_respects_section_boundaries_and_overlap() -> None:
     assert chunks[0].section == "Architecture"
     assert chunks[-1].section == "§ 2 Grounded Generation"
     assert [c.chunk_index for c in chunks] == list(range(len(chunks)))
-    # Verify overlap between chunk 0 and chunk 1 in the same section
     tail_words = chunks[0].text.split()[-10:]
     assert any(word in chunks[1].text for word in tail_words)
 
@@ -81,3 +81,40 @@ def test_embeddings_and_chromadb_category_filtering(tmp_path: Path) -> None:
 
     repo.delete_note_chunks("note-ai")
     assert repo.count_chunks() == len(chunks_py)
+
+
+def test_vector_repository_cloud_mode_validation_and_wiring() -> None:
+    with pytest.raises(ValueError, match="CHROMA_MODE=cloud requires"):
+        VectorRepository(mode="cloud", api_key="ck-test", tenant=None, database="kith")
+
+    fake_client = MagicMock()
+    with patch("app.repositories.vector_repository.chromadb.CloudClient", return_value=fake_client) as cloud_cls:
+        repo = VectorRepository(
+            mode="cloud",
+            api_key="ck-secret",
+            tenant="tenant-uuid",
+            database="kith-db",
+            collection_name="kith_notes",
+        )
+        assert repo.mode == "cloud"
+        cloud_cls.assert_called_once()
+        kwargs = cloud_cls.call_args.kwargs
+        assert kwargs["tenant"] == "tenant-uuid"
+        assert kwargs["database"] == "kith-db"
+        assert kwargs["api_key"] == "ck-secret"
+
+
+def test_database_engine_args_for_sqlite_vs_postgresql() -> None:
+    sqlite_engine = create_engine_for_url("sqlite:///:memory:")
+    assert sqlite_engine.url.drivername == "sqlite"
+    sqlite_engine.dispose()
+
+    with patch("app.db.database.create_engine") as mock_create:
+        mock_engine = MagicMock()
+        mock_engine.url.drivername = "postgresql+psycopg"
+        mock_create.return_value = mock_engine
+
+        create_engine_for_url("postgresql+psycopg://user:pass@localhost:5432/kith")
+        _, kwargs = mock_create.call_args
+        assert "connect_args" not in kwargs
+        assert kwargs.get("pool_pre_ping") is True

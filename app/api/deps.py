@@ -9,11 +9,11 @@ from app.core.config import Settings, get_settings
 from app.db.database import get_db
 from app.repositories.note_repository import NoteRepository
 from app.repositories.vector_repository import VectorRepository
+from app.services.ai.embedding_service import EmbeddingService
+from app.services.ai.llm_client import LLMClient
+from app.services.ai.metadata_service import MetadataService
 from app.services.chat_service import ChatService
-from app.services.embedding_service import EmbeddingService
 from app.services.ingestion_service import IngestionService
-from app.services.llm_client import LLMClient
-from app.services.metadata_service import MetadataService
 from app.services.search_service import SearchService
 
 
@@ -54,7 +54,7 @@ def get_ingestion_service(
     metadata_service: MetadataService = Depends(get_metadata_service),
     settings: Settings = Depends(get_settings),
 ) -> IngestionService:
-    """Provide IngestionService wired with SQLite, ChromaDB, embeddings, and metadata."""
+    """Provide IngestionService wired with relational storage, ChromaDB, embeddings, and metadata."""
     return IngestionService(
         note_repo=note_repo,
         vector_repo=vector_repo,

@@ -79,12 +79,14 @@ def test_upload_markdown_and_pdf_and_tree_grouping(api_client: TestClient) -> No
     assert pdf_note["file_type"] == "pdf"
     assert pdf_note["category"] == "AI and Machine Learning"
 
-    # Tree must show 2 consolidated folders and 3 notes total
+    # Tree must show 2 consolidated folders, 3 notes total, and UTC 'Z' timestamps
     res_tree = api_client.get("/api/notes/tree")
     assert res_tree.status_code == 200
     tree = res_tree.json()
     assert tree["total_notes"] == 3
     assert tree["total_categories"] == 2
+    assert tree["folders"][0]["updated_at"].endswith("Z")
+    assert tree["folders"][0]["notes"][0]["updated_at"].endswith("Z")
     folder_counts = {f["name"]: f["note_count"] for f in tree["folders"]}
     assert folder_counts == {
         "AI and Machine Learning": 2,

@@ -1,13 +1,13 @@
-"""SQLite repository for categories and knowledge notes."""
+"""Relational repository for categories and knowledge notes (SQLite & PostgreSQL)."""
 
 import json
 import re
 from datetime import datetime, timezone
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.db.models import Category, Note
+from app.models.domain import Category, Note, ensure_utc
 
 
 def normalize_category_key(name: str) -> str:
@@ -51,7 +51,6 @@ class NoteRepository:
                 continue
             if candidate_tokens == existing_tokens:
                 return existing
-            # Reuse existing broader category if one is a strict multi-word subset (e.g. "machine learning" -> "ai machine learning")
             overlap = len(candidate_tokens & existing_tokens)
             union = len(candidate_tokens | existing_tokens)
             if union > 0 and (overlap / union) >= 0.65:
@@ -108,7 +107,6 @@ class NoteRepository:
         self.db.add(note)
         self.db.commit()
         self.db.refresh(note)
-        # Ensure relationship is populated
         _ = note.category_rel
         return note
 
@@ -167,9 +165,12 @@ class NoteRepository:
         if sort == "title_asc":
             folders.sort(key=lambda pair: pair[0].name.lower())
         elif sort == "updated_asc":
-            folders.sort(key=lambda pair: min(n.updated_at for n in pair[1]))
+            folders.sort(key=lambda pair: min(ensure_utc(n.updated_at) for n in pair[1]))
         else:
-            folders.sort(key=lambda pair: max(n.updated_at for n in pair[1]), reverse=True)
+            folders.sort(
+                key=lambda pair: max(ensure_utc(n.updated_at) for n in pair[1]),
+                reverse=True,
+            )
         return folders
 
     def update_note_index(
@@ -231,23 +232,31 @@ class NoteRepository:
                 self.db.commit()
 
     def search_notes_keyword(self, query: str, limit: int = 10) -> list[Note]:
-        """Case-insensitive SQLite keyword fallback across title, summary, tags, and content."""
-        term = f"%{query.strip()}%"
+        """Case-insensitive keyword search matching all query tokens across note fields."""
+        terms = [t for t in query.strip().split() if t]
+        if not terms:
+            return []
+
+        token_filters = []
+        for raw_term in terms:
+            pattern = f"%{raw_term}%"
+            token_filters.append(
+                or_(
+                    Note.title.ilike(pattern),
+                    Note.filename.ilike(pattern),
+                    Note.topic_tag.ilike(pattern),
+                    Note.summary.ilike(pattern),
+                    Note.keywords_json.ilike(pattern),
+                    Note.content.ilike(pattern),
+                    Category.name.ilike(pattern),
+                )
+            )
+
         stmt = (
             select(Note)
             .join(Category)
             .options(joinedload(Note.category_rel))
-            .where(
-                or_(
-                    Note.title.ilike(term),
-                    Note.filename.ilike(term),
-                    Note.topic_tag.ilike(term),
-                    Note.summary.ilike(term),
-                    Note.keywords_json.ilike(term),
-                    Note.content.ilike(term),
-                    Category.name.ilike(term),
-                )
-            )
+            .where(and_(*token_filters))
             .order_by(Note.updated_at.desc())
             .limit(limit)
         )

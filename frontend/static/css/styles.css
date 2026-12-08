@@ -901,7 +901,45 @@ a:focus-visible {
 .msg-prose {
   font-size: 13.5px;
   line-height: 1.62;
-  white-space: pre-wrap;
+}
+
+.msg-prose > *:first-child {
+  margin-top: 0;
+}
+
+.msg-prose > *:last-child {
+  margin-bottom: 0;
+}
+
+.msg-prose p {
+  margin: 0 0 8px 0;
+}
+
+.msg-prose ul,
+.msg-prose ol {
+  margin: 0 0 8px 0;
+  padding-left: 18px;
+}
+
+.msg-prose li {
+  margin-bottom: 5px;
+}
+
+.msg-prose h1,
+.msg-prose h2,
+.msg-prose h3 {
+  margin: 10px 0 6px 0;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.msg-prose code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  background: var(--bg-app);
+  border: 1px solid var(--border-hairline);
+  padding: 1px 4px;
+  border-radius: 4px;
 }
 
 .cite-badge {

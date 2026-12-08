@@ -26,7 +26,6 @@ class EmbeddingService:
         with self._lock:
             if self.model_name not in self._models:
                 try:
-                    # Prefer local HuggingFace cache first so offline/sandbox runs are instant.
                     model = SentenceTransformer(self.model_name, local_files_only=True)
                 except Exception:
                     logger.info("Model '%s' not found in local cache; downloading.", self.model_name)

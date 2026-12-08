@@ -1,9 +1,30 @@
-"""Pydantic v2 schemas for notes, metadata extraction, tree views, and search."""
+"""Pydantic v2 request, response, and LLM structured output schemas."""
 
-from datetime import datetime
-from typing import Literal
+from datetime import datetime, timezone
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, Field, PlainSerializer, field_validator
+
+
+def _coerce_utc(value: datetime | str) -> datetime:
+    if isinstance(value, str):
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    else:
+        parsed = value
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _serialize_utc(value: datetime) -> str:
+    return _coerce_utc(value).isoformat().replace("+00:00", "Z")
+
+
+UTCDatetime = Annotated[
+    datetime,
+    BeforeValidator(_coerce_utc),
+    PlainSerializer(_serialize_utc, return_type=str),
+]
 
 
 class NoteMetadataExtraction(BaseModel):
@@ -24,7 +45,7 @@ class NoteMetadataExtraction(BaseModel):
     summary: str = Field(
         ...,
         min_length=10,
-        max_length=500,
+        max_length=600,
         description="1-2 sentence factual summary of the note.",
     )
     keywords: list[str] = Field(
@@ -93,8 +114,8 @@ class NoteSummaryItem(BaseModel):
     keywords: list[str]
     chunk_count: int
     status: str
-    created_at: datetime
-    updated_at: datetime
+    created_at: UTCDatetime
+    updated_at: UTCDatetime
 
 
 class NoteDetailResponse(NoteSummaryItem):
@@ -109,7 +130,7 @@ class CategoryFolder(BaseModel):
     id: str
     name: str
     note_count: int
-    updated_at: datetime
+    updated_at: UTCDatetime
     notes: list[NoteSummaryItem]
 
 
@@ -137,3 +158,49 @@ class SearchResponse(BaseModel):
     mode: Literal["semantic", "keyword"]
     total: int
     results: list[SearchResultItem]
+
+
+class ChatRequest(BaseModel):
+    """Request payload for POST /api/chat."""
+
+    query: str = Field(..., min_length=1, max_length=2000)
+    category_filter: str | None = Field(default=None, max_length=120)
+    note_id_filter: str | None = Field(default=None, max_length=64)
+
+    @field_validator("query")
+    @classmethod
+    def _clean_query(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Query cannot be blank.")
+        return cleaned
+
+    @field_validator("category_filter", "note_id_filter")
+    @classmethod
+    def _empty_to_none(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
+
+
+class ChatSource(BaseModel):
+    """Single cited chunk source returned alongside a grounded RAG response."""
+
+    index: int = Field(..., ge=1)
+    note_id: str
+    note_title: str
+    note_filename: str
+    category: str
+    section: str
+    snippet: str
+    similarity: float = Field(..., ge=0.0, le=1.0)
+
+
+class ChatResponse(BaseModel):
+    """Structured RAG response with inline-cited answer and cosine-ranked sources."""
+
+    answer: str
+    sources: list[ChatSource]
+    scope_label: str = "All notes"
+    grounded: bool = True

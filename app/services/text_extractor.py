@@ -1,4 +1,4 @@
-"""Text extraction for .md, .txt, and .pdf files preserving section headings."""
+"""Text extraction for .md, .txt, and .pdf files preserving organized sections."""
 
 from dataclasses import dataclass
 import io
@@ -31,16 +31,43 @@ def _infer_title(filename: str, content: str) -> str:
     return stem[:200] or "Untitled Note"
 
 
-def _clean_pdf_text(pages_text: list[str]) -> str:
-    """Normalize PDF page text while preserving paragraph and section structure."""
-    cleaned_pages: list[str] = []
-    for page in pages_text:
-        normalized = page.replace("\r\n", "\n").replace("\r", "\n")
-        # Collapse excessive blank lines while keeping paragraph boundaries
-        normalized = re.sub(r"\n{3,}", "\n\n", normalized).strip()
-        if normalized:
-            cleaned_pages.append(normalized)
-    return "\n\n".join(cleaned_pages).strip()
+def _normalize_extracted_lines(raw_text: str) -> str:
+    """Reflow wrapped PDF prose lines while preserving headings, bullets, and paragraphs."""
+    normalized = raw_text.replace("\r\n", "\n").replace("\r", "\n")
+    normalized = re.sub(r"-\n([a-z])", r"\1", normalized)
+    blocks = re.split(r"\n{2,}", normalized)
+    cleaned_blocks: list[str] = []
+
+    for block in blocks:
+        lines = [line.strip() for line in block.splitlines() if line.strip()]
+        if not lines:
+            continue
+
+        rebuilt: list[str] = []
+        buffer: list[str] = []
+
+        def flush_buffer() -> None:
+            if buffer:
+                rebuilt.append(" ".join(buffer))
+                buffer.clear()
+
+        for line in lines:
+            is_heading = (
+                line.startswith("#")
+                or line.startswith("§")
+                or bool(re.match(r"^(?:Section|SECTION)\s+\d+", line))
+            )
+            is_bullet = bool(re.match(r"^([-*+•]|\d+[.)])\s+", line))
+            if is_heading or is_bullet:
+                flush_buffer()
+                rebuilt.append(line)
+            else:
+                buffer.append(line)
+
+        flush_buffer()
+        cleaned_blocks.append("\n".join(rebuilt))
+
+    return "\n\n".join(cleaned_blocks).strip()
 
 
 def extract_text_from_bytes(filename: str, data: bytes) -> ExtractedDocument:
@@ -55,8 +82,8 @@ def extract_text_from_bytes(filename: str, data: bytes) -> ExtractedDocument:
 
     if ext == ".pdf":
         reader = PdfReader(io.BytesIO(data))
-        pages = [page.extract_text() or "" for page in reader.pages]
-        content = _clean_pdf_text(pages)
+        pages = [_normalize_extracted_lines(page.extract_text() or "") for page in reader.pages]
+        content = "\n\n".join(p for p in pages if p).strip()
         if not content:
             raise ValueError("No extractable text found in the uploaded PDF.")
         return ExtractedDocument(

@@ -4,9 +4,9 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.config import Settings
-from app.schemas.note import NoteMetadataExtraction
-from app.services.llm_client import LLMClient, LLMError
-from app.services.metadata_service import MetadataService, consolidate_category_name
+from app.models.schemas import NoteMetadataExtraction
+from app.services.ai.llm_client import LLMClient, LLMError
+from app.services.ai.metadata_service import MetadataService, consolidate_category_name
 
 
 def test_note_metadata_schema_validation_normalizes_and_enforces_bounds() -> None:
@@ -17,9 +17,7 @@ def test_note_metadata_schema_validation_normalizes_and_enforces_bounds() -> Non
         keywords=["RAG", "rag", "Embeddings", "ChromaDB", "Cosine Similarity"],
     )
     assert meta.category == "AI & Machine Learning"
-    # topic_tag must be normalized to <= 2 words
     assert meta.topic_tag == "Retrieval Augmented"
-    # duplicate 'rag' removed
     assert meta.keywords == ["RAG", "Embeddings", "ChromaDB", "Cosine Similarity"]
 
     with pytest.raises(ValidationError):
@@ -76,7 +74,7 @@ def test_metadata_service_falls_back_cleanly_on_llm_error() -> None:
 
     result = service.extract_metadata(
         title="FastAPI Lifespan Patterns",
-        content="# FastAPI\nUse lifespan context managers to initialize SQLAlchemy and embeddings.",
+        content="# FastAPI\nUse lifespan context managers to initialize SQLAlchemy and `ChromaDB` embeddings cleanly.",
         existing_categories=["Python Engineering"],
     )
     assert result.category == "Python Engineering"

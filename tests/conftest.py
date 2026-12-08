@@ -17,8 +17,8 @@ from app.core.config import Settings
 from app.db.database import Base, create_engine_for_url, get_db
 from app.main import create_app
 from app.repositories.vector_repository import VectorRepository
-from app.services.embedding_service import EmbeddingService
-from app.services.llm_client import LLMClient
+from app.services.ai.embedding_service import EmbeddingService
+from app.services.ai.llm_client import LLMClient
 
 
 class FakeLLMClient(LLMClient):

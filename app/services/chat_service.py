@@ -3,27 +3,20 @@
 import logging
 import re
 
+from app.core.prompts import GROUNDED_RAG_SYSTEM_PROMPT
+from app.models.schemas import ChatRequest, ChatResponse, ChatSource
 from app.repositories.note_repository import NoteRepository
 from app.repositories.vector_repository import RetrievedChunk, VectorRepository
-from app.schemas.chat import ChatRequest, ChatResponse, ChatSource
-from app.services.embedding_service import EmbeddingService
-from app.services.llm_client import LLMClient, LLMError
+from app.services.ai.embedding_service import EmbeddingService
+from app.services.ai.llm_client import LLMClient, LLMError
 
 logger = logging.getLogger(__name__)
 
-GROUNDED_SYSTEM_PROMPT = """You are kith., a strictly grounded personal knowledge assistant.
-Answer the user's question ONLY using the numbered note excerpts provided in the context.
 
-        Strict rules:
-1. Rely exclusively on the provided note excerpts. Never use outside knowledge or invent facts.
-2. Cite sources inline using numbered brackets matching the excerpt numbers, e.g. [1] or [1][2].
-3. End every answer with a concise `References:` summary line listing the cited excerpt numbers and titles used (e.g. `References: [1] Retrieval-augmented generation.md`), in addition to the structured source cards.
-4. If the provided note excerpts do not contain enough information to answer the question, explicitly state: "Your notes do not contain enough information to answer this question." and briefly state what topic is missing.
-5. Keep the tone calm, precise, and direct."""
-
-
-def _format_snippet(text: str, max_chars: int = 240) -> str:
+def _format_snippet(text: str, *, section: str = "", max_chars: int = 300) -> str:
     cleaned = re.sub(r"(?m)^#{1,6}\s+", "", text)
+    if section:
+        cleaned = re.sub(rf"^\s*{re.escape(section)}\s*", "", cleaned, count=1)
     collapsed = re.sub(r"\s+", " ", cleaned).strip()
     if len(collapsed) <= max_chars:
         return collapsed
@@ -49,21 +42,21 @@ class ChatService:
         self.top_k = top_k
 
     def answer_question(self, request: ChatRequest) -> ChatResponse:
-        """Retrieve scoped chunks and produce a grounded, inline-cited answer."""
+        """Retrieve scoped chunks and produce an organized, grounded, inline-cited answer."""
         scope_label = self._resolve_scope_label(
             category_filter=request.category_filter,
             note_id_filter=request.note_id_filter,
         )
 
         query_embedding = self.embedding_service.embed_query(request.query)
-        chunks = self.vector_repo.query_similar(
+        raw_chunks = self.vector_repo.query_similar(
             query_embedding,
-            top_k=self.top_k,
+            top_k=max(self.top_k + 3, 8),
             category_filter=request.category_filter,
             note_id_filter=request.note_id_filter,
         )
 
-        if not chunks:
+        if not raw_chunks:
             return ChatResponse(
                 answer=(
                     "Your notes do not contain enough information to answer this question "
@@ -74,8 +67,10 @@ class ChatService:
                 grounded=True,
             )
 
-        # Ensure chunks remain sorted by descending similarity and indexed 1..N
-        ordered_chunks = sorted(chunks, key=lambda c: c.similarity, reverse=True)
+        sorted_chunks = sorted(raw_chunks, key=lambda c: c.similarity, reverse=True)
+        relevant = [c for c in sorted_chunks if c.similarity >= 0.18]
+        ordered_chunks = (relevant or sorted_chunks)[: self.top_k]
+
         notes_map = self.note_repo.get_notes_by_ids([c.note_id for c in ordered_chunks])
 
         sources: list[ChatSource] = []
@@ -91,13 +86,13 @@ class ChatService:
                     note_filename=filename,
                     category=chunk.category,
                     section=chunk.section,
-                    snippet=_format_snippet(chunk.text),
+                    snippet=_format_snippet(chunk.text, section=chunk.section),
                     similarity=round(chunk.similarity, 2),
                 )
             )
             context_blocks.append(
                 f"[{idx}] Title: {chunk.title} | Category: {chunk.category} | "
-                f"Section: {chunk.section} | Similarity: {chunk.similarity:.2f}\n"
+                f"Section: {chunk.section} | Cosine: {chunk.similarity:.2f}\n"
                 f"{chunk.text}"
             )
 
@@ -111,7 +106,7 @@ class ChatService:
         if self.llm_client.is_configured():
             try:
                 answer = self.llm_client.generate_text(
-                    system_prompt=GROUNDED_SYSTEM_PROMPT,
+                    system_prompt=GROUNDED_RAG_SYSTEM_PROMPT,
                     user_prompt=user_prompt,
                     temperature=0.1,
                     json_mode=False,
@@ -126,7 +121,6 @@ class ChatService:
                 logger.warning("LLM chat generation failed; using grounded extractive fallback: %s", exc)
 
         fallback_answer = self._extractive_fallback(
-            query=request.query,
             chunks=ordered_chunks,
             sources=sources,
         )
@@ -155,12 +149,11 @@ class ChatService:
     @staticmethod
     def _extractive_fallback(
         *,
-        query: str,
         chunks: list[RetrievedChunk],
         sources: list[ChatSource],
     ) -> str:
         top_sim = chunks[0].similarity if chunks else 0.0
-        if top_sim < 0.20:
+        if top_sim < 0.18:
             return (
                 "Your notes do not contain enough information to answer this question "
                 f"with confidence (highest match: {top_sim:.2f})."
@@ -168,7 +161,5 @@ class ChatService:
 
         lines = []
         for source in sources[:3]:
-            lines.append(
-                f"{source.snippet} [{source.index}]"
-            )
-        return "\n\n".join(lines)
+            lines.append(f"- **{source.section}** — {source.snippet} [{source.index}]")
+        return "\n".join(lines)

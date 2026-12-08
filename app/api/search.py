@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query
 
 from app.api.deps import get_search_service
-from app.schemas.note import SearchResponse
+from app.models.schemas import SearchResponse
 from app.services.search_service import SearchService
 
 router = APIRouter(prefix="/api", tags=["search"])

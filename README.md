@@ -16,24 +16,33 @@ frontend/
       └── js/app.js                # Symmetric tree, ⌘K search, reader drawer, references, ingest
 
 app/ (3-Tier FastAPI Backend)
+  ├── core/
+  │   ├── config.py                # Pydantic BaseSettings (.env, DB, Chroma persistent/http/cloud)
+  │   └── prompts.py               # Centralized LLM system prompts (metadata & grounded RAG)
+  ├── db/
+  │   └── database.py              # SQLAlchemy engine (SQLite & PostgreSQL) & session lifecycle
+  ├── models/
+  │   ├── domain.py                # SQLAlchemy ORM models (Category, Note)
+  │   └── schemas.py               # Pydantic v2 schemas with UTC ISO timestamp serialization
   ├── api/                         # Tier 1 — HTTP Routes & DI
   │   ├── pages.py                 # GET /
   │   ├── notes.py                 # /api/notes/{upload, create, tree, {id}, {id}/reindex}
   │   ├── search.py                # GET /api/search (semantic cosine & keyword fallback)
   │   └── chat.py                  # POST /api/chat (scoped grounded RAG)
   ├── services/                    # Tier 2 — Business Logic & AI Orchestration
+  │   ├── ai/
+  │   │   ├── llm_client.py        # Groq / Gemini client with graceful offline fallback
+  │   │   ├── metadata_service.py  # NoteMetadataExtraction + category consolidation
+  │   │   ├── chunking_service.py  # ~400-token chunks, 50-token overlap, section-aware
+  │   │   └── embedding_service.py # local sentence-transformers/all-MiniLM-L6-v2
   │   ├── ingestion_service.py     # extract -> classify -> chunk -> embed -> persist
-  │   ├── text_extractor.py        # .md, .txt, .pdf (pypdf) preserving § / # headings
-  │   ├── metadata_service.py      # Pydantic NoteMetadataExtraction + category consolidation
-  │   ├── chunking_service.py      # ~400-token chunks, 50-token overlap, section-aware
-  │   ├── embedding_service.py     # local sentence-transformers/all-MiniLM-L6-v2
-  │   ├── search_service.py        # ChromaDB cosine deduplication + SQLite keyword fallback
-  │   ├── chat_service.py          # strictly grounded system prompt + [N] references
-  │   ├── llm_client.py            # Groq / Gemini client with graceful offline fallback
+  │   ├── text_extractor.py        # .md, .txt, .pdf (pypdf) normalized extraction
+  │   ├── search_service.py        # Relevance-filtered ChromaDB & keyword search
+  │   ├── chat_service.py          # Scoped ChromaDB retrieval + [N] references
   │   └── seed_service.py          # seeds seed_notes/ on first boot when DB is empty
-  └── repositories/ + db/          # Tier 3 — Persistence
-      ├── note_repository.py       # SQLAlchemy ORM (categories, notes)
-      └── vector_repository.py     # ChromaDB PersistentClient / HttpClient (hnsw:space=cosine)
+  └── repositories/                # Tier 3 — Persistence
+      ├── note_repository.py       # SQLite/PostgreSQL CRUD & category consolidation
+      └── vector_repository.py     # ChromaDB PersistentClient / HttpClient / CloudClient
 ```
 
 ---
@@ -53,8 +62,8 @@ Key configuration variables:
 - `LLM_PROVIDER`: `groq` or `gemini`
 - `GROQ_API_KEY` / `GROQ_MODEL`: defaults to `llama-3.3-70b-versatile`
 - `GEMINI_API_KEY` / `GEMINI_MODEL`: defaults to `gemini-2.0-flash`
-- `DATABASE_URL`: defaults to `sqlite:///./data/kith.db`
-- `CHROMA_MODE`: `persistent` (embedded local `./data/chroma`) or `http` (standalone Chroma server)
+- `DATABASE_URL`: SQLite (`sqlite:///./data/kith.db`) or PostgreSQL (`postgresql+psycopg://...`)
+- `CHROMA_MODE`: `persistent` (embedded local `./data/chroma`), `http` (standalone Chroma server), or `cloud` (`chromadb.CloudClient` via `CHROMA_API_KEY`, `CHROMA_TENANT`, `CHROMA_DATABASE`)
 - `CHROMA_HOST` / `CHROMA_PORT` / `CHROMA_COLLECTION` / `CHROMA_DISTANCE_METRIC`
 - `EMBEDDING_MODEL`: defaults to `all-MiniLM-L6-v2`
 - `SEED_ON_STARTUP`: `true`

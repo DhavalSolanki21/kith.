@@ -3,9 +3,10 @@
 import logging
 import re
 
+from app.core.prompts import METADATA_EXTRACTION_SYSTEM_PROMPT
+from app.models.schemas import NoteMetadataExtraction
 from app.repositories.note_repository import normalize_category_key
-from app.schemas.note import NoteMetadataExtraction
-from app.services.llm_client import LLMClient, LLMError
+from app.services.ai.llm_client import LLMClient, LLMError
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,7 @@ _CATEGORY_SYNONYMS: dict[str, tuple[str, ...]] = {
         "sqlalchemy",
         "uvicorn",
         "sqlite",
+        "postgresql",
         "async",
         "dependency injection",
         "pytest",
@@ -41,24 +43,24 @@ _CATEGORY_SYNONYMS: dict[str, tuple[str, ...]] = {
         "reading",
         "book",
         "essay",
-        "notes",
         "journal",
         "reflection",
-        "idea",
+        "editorial",
+        "typography",
         "design",
-        "architecture",
         "workflow",
     ),
 }
 
 _STOPWORDS = {
     "about", "after", "all", "also", "and", "any", "are", "because", "between",
-    "both", "but", "can", "could", "did", "does", "each", "first", "for",
-    "from", "get", "had", "has", "have", "her", "here", "his", "how", "into",
-    "its", "just", "let", "may", "more", "most", "new", "not", "notes", "now",
-    "only", "other", "our", "out", "over", "per", "put", "see", "she",
-    "should", "since", "some", "such", "than", "that", "the", "their", "them",
-    "then", "there", "these", "they", "this", "through", "too", "two", "under",
+    "both", "but", "can", "category", "core", "could", "did", "does", "during",
+    "each", "first", "for", "from", "get", "had", "has", "have", "her", "here",
+    "his", "how", "into", "its", "just", "key", "let", "main", "may", "more",
+    "most", "new", "not", "note", "notes", "now", "only", "other", "our", "out",
+    "over", "overview", "per", "put", "section", "see", "she", "should", "since",
+    "some", "such", "summary", "than", "that", "the", "their", "them", "then",
+    "there", "these", "they", "this", "through", "title", "too", "two", "under",
     "use", "used", "using", "very", "was", "way", "what", "when", "where",
     "which", "while", "who", "will", "with", "without", "would", "you", "your",
 }
@@ -89,8 +91,23 @@ def consolidate_category_name(candidate: str, existing_categories: list[str]) ->
     return clean_candidate
 
 
+def _build_llm_excerpt(content: str, max_chars: int = 12000) -> str:
+    """Preserve start, headings outline, and tail for long documents."""
+    if len(content) <= max_chars:
+        return content
+    headings = [
+        line.strip()
+        for line in content.splitlines()
+        if line.strip().startswith("#") or line.strip().startswith("§")
+    ]
+    outline = "\n".join(headings[:30])
+    head = content[:6500].rstrip()
+    tail = content[-3500:].lstrip()
+    return f"{head}\n\n[Section Outline]\n{outline}\n\n[Ending Excerpt]\n{tail}"
+
+
 class MetadataService:
-    """Extracts structured note metadata via LLM with deterministic offline fallback."""
+    """Extracts structured note metadata via LLM with rich offline fallback."""
 
     def __init__(self, llm_client: LLMClient | None = None) -> None:
         self.llm_client = llm_client or LLMClient()
@@ -135,24 +152,14 @@ class MetadataService:
         existing_categories: list[str],
     ) -> NoteMetadataExtraction:
         categories_list = ", ".join(existing_categories) if existing_categories else "None yet"
-        system_prompt = (
-            "You are a precise knowledge management classifier. "
-            "Extract structured metadata from the provided note and return ONLY valid JSON matching:\n"
-            '{"category": str, "topic_tag": str, "summary": str, "keywords": [str, ...]}\n'
-            "Rules:\n"
-            "- Reuse one of the existing categories whenever semantically equivalent so folders stay consolidated.\n"
-            "- topic_tag must be 1 to 2 concise words (e.g., 'RAG', 'FastAPI', 'Embeddings', 'Reading').\n"
-            "- summary must be 1 to 2 factual sentences based strictly on the note.\n"
-            "- keywords must contain 3 to 6 concise technical concepts."
-        )
-        excerpt = content[:6000]
+        excerpt = _build_llm_excerpt(content)
         user_prompt = (
             f"Existing categories: {categories_list}\n\n"
             f"Note title: {title}\n\n"
             f"Note content:\n{excerpt}"
         )
         return self.llm_client.generate_structured(
-            system_prompt=system_prompt,
+            system_prompt=METADATA_EXTRACTION_SYSTEM_PROMPT,
             user_prompt=user_prompt,
             schema=NoteMetadataExtraction,
             temperature=0.1,
@@ -184,14 +191,8 @@ class MetadataService:
                 best_category = candidate_cat
 
         consolidated_category = consolidate_category_name(best_category, existing_categories)
-
-        # Infer concise 1-2 word topic_tag from headings/title/domain keywords
         topic_tag = self._infer_topic_tag(title, combined)
-
-        # Build 1-2 sentence factual summary from clean prose lines
         summary = self._infer_summary(title, content)
-
-        # Extract 3-6 candidate keywords
         keywords = self._infer_keywords(title, content, topic_tag)
 
         return NoteMetadataExtraction(
@@ -209,7 +210,7 @@ class MetadataService:
             ("Embeddings", ("embedding", "embeddings", "sentence-transformers", "minilm")),
             ("Vector DB", ("chromadb", "hnsw", "vector store")),
             ("FastAPI", ("fastapi", "uvicorn", "dependency injection")),
-            ("SQLAlchemy", ("sqlalchemy", "sqlite", "session")),
+            ("SQLAlchemy", ("sqlalchemy", "sqlite", "postgresql", "session")),
             ("Reading", ("reading", "book", "essay")),
         ]
         best_tag = None
@@ -233,32 +234,54 @@ class MetadataService:
 
     @staticmethod
     def _infer_summary(title: str, content: str) -> str:
-        lines = []
+        prose_sentences: list[str] = []
+        in_code = False
         for raw_line in content.splitlines():
             stripped = raw_line.strip()
-            if not stripped:
+            if stripped.startswith("```"):
+                in_code = not in_code
                 continue
-            if stripped.startswith("#") or stripped.startswith("```") or stripped.startswith("---"):
+            if in_code or not stripped:
                 continue
-            stripped = re.sub(r"^[-*+]\s+", "", stripped)
-            stripped = re.sub(r"`([^`]+)`", r"\1", stripped)
-            if len(stripped) >= 15:
-                lines.append(stripped)
-            if len(lines) >= 2:
+            if stripped.startswith("#") or stripped.startswith("§") or stripped.startswith("---"):
+                continue
+            cleaned = re.sub(r"^([-*+]|\d+\.)\s+", "", stripped)
+            cleaned = re.sub(r"`([^`]+)`", r"\1", cleaned)
+            cleaned = re.sub(r"\*\*([^*]+)\*\*", r"\1", cleaned)
+            if len(cleaned) < 20:
+                continue
+            for sent in re.split(r"(?<=[.!?])\s+", cleaned):
+                sent_clean = sent.strip()
+                if len(sent_clean) >= 20:
+                    prose_sentences.append(sent_clean)
+                if len(prose_sentences) >= 2:
+                    break
+            if len(prose_sentences) >= 2:
                 break
 
-        joined = " ".join(lines).strip()
-        if len(joined) < 12:
-            joined = f"Personal knowledge note covering {title}."
-        sentences = re.split(r"(?<=[.!?])\s+", joined)
-        summary = " ".join(sentences[:2]).strip()
-        if len(summary) < 10:
-            summary = f"Structured notes on {title}."
-        return summary[:450]
+        if not prose_sentences:
+            return f"Structured knowledge note covering {title}."
+
+        summary = " ".join(prose_sentences[:2]).strip()
+        if not summary.endswith((".", "!", "?")):
+            summary += "."
+        return summary[:520]
 
     @staticmethod
     def _infer_keywords(title: str, content: str, topic_tag: str) -> list[str]:
-        tokens = re.findall(r"[A-Za-z][A-Za-z0-9_-]{2,}", f"{title} {content}")
+        candidates: list[str] = []
+        # 1. Backticked inline technical identifiers
+        for code_tok in re.findall(r"`([A-Za-z0-9_.:/-]{2,32})`", content):
+            if code_tok.lower() not in _STOPWORDS:
+                candidates.append(code_tok)
+
+        # 2. Acronyms and CamelCase/PascalCase terms (e.g. RAG, HNSW, ChromaDB, FastAPI, SQLite)
+        for tech_tok in re.findall(r"\b(?:[A-Z]{2,}[A-Za-z0-9]*|[A-Z][a-z]+[A-Z][A-Za-z0-9]*)\b", f"{title} {content}"):
+            if tech_tok.lower() not in _STOPWORDS:
+                candidates.append(tech_tok)
+
+        # 3. High-frequency meaningful non-stopword terms
+        tokens = re.findall(r"[A-Za-z][A-Za-z0-9_-]{3,}", f"{title} {content}")
         counts: dict[str, int] = {}
         display_form: dict[str, str] = {}
         for tok in tokens:
@@ -270,23 +293,25 @@ class MetadataService:
                 display_form[low] = tok
 
         ranked = sorted(counts.keys(), key=lambda k: (-counts[k], k))
+        ordered_pool = [topic_tag] + candidates + [display_form[k] for k in ranked]
+
         keywords: list[str] = []
         seen: set[str] = set()
-
-        for candidate in [topic_tag] + [display_form[k] for k in ranked]:
-            norm = candidate.strip()
-            if norm and norm.lower() not in seen:
+        for item in ordered_pool:
+            norm = " ".join(item.strip().split())
+            if not norm or norm.lower() in _STOPWORDS:
+                continue
+            if norm.lower() not in seen:
                 seen.add(norm.lower())
                 keywords.append(norm[:40])
             if len(keywords) >= 5:
                 break
 
-        defaults = ["Knowledge Base", "Semantic Search", "Notes"]
-        for d in defaults:
+        for fallback_kw in ("Knowledge Base", "Semantic Search", "Notes"):
             if len(keywords) >= 3:
                 break
-            if d.lower() not in seen:
-                seen.add(d.lower())
-                keywords.append(d)
+            if fallback_kw.lower() not in seen:
+                seen.add(fallback_kw.lower())
+                keywords.append(fallback_kw)
 
         return keywords[:6]
