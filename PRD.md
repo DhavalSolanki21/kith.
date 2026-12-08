@@ -178,7 +178,7 @@
   - Playwright check passes with zero console/page errors and zero horizontal overflow at `1440px` and `390px`.
 
 ## Task 11: ChromaDB Client/Server Config, Production Readiness & GitHub `main` Setup
-- **Status**: `[ ]`
+- **Status**: `[x]`
 - **Relevant Global Skills**: `empirical-validation`, `verifier`
 - **Objective**: Add full configurable ChromaDB (`persistent` / `http`) settings and `/api/health` connection diagnostics, add `Dockerfile`, `.dockerignore`, and `docker-compose.yml`, clean `.gitignore`, update `README.md` with scalability guidance, run full `pytest -v`, rename branch to `main`, and configure GitHub remote `https://github.com/DhavalSolanki21/kith..git`.
 - **Files to Create / Update**:

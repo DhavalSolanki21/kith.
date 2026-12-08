@@ -1,0 +1,40 @@
+services:
+  chromadb:
+    image: chromadb/chroma:0.5.20
+    container_name: kith-chromadb
+    restart: unless-stopped
+    ports:
+      - "8001:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+    environment:
+      - IS_PERSISTENT=TRUE
+      - ANONYMIZED_TELEMETRY=FALSE
+
+  kith:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: kith-app
+    restart: unless-stopped
+    depends_on:
+      - chromadb
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      - APP_ENV=production
+      - DATABASE_URL=sqlite:///./data/kith.db
+      - CHROMA_MODE=http
+      - CHROMA_HOST=chromadb
+      - CHROMA_PORT=8000
+      - CHROMA_COLLECTION=kith_notes
+      - CHROMA_DISTANCE_METRIC=cosine
+      - CHROMA_ANONYMIZED_TELEMETRY=false
+    volumes:
+      - app_data:/app/data
+
+volumes:
+  chroma_data:
+  app_data:

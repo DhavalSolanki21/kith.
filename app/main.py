@@ -2,9 +2,12 @@
 
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
 
 from app.api import chat, notes, pages, search
 from app.api.deps import (
@@ -67,6 +70,14 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
     application.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
     application.include_router(pages.router)
@@ -78,13 +89,31 @@ def create_app() -> FastAPI:
     def health_check(
         note_repo: NoteRepository = Depends(get_note_repository),
         vector_repo: VectorRepository = Depends(get_vector_repository),
-    ) -> dict[str, str | int | bool]:
+    ) -> dict[str, Any]:
         llm = get_llm_client()
+        db_ok = True
+        try:
+            note_repo.db.execute(text("SELECT 1"))
+        except Exception:
+            db_ok = False
+
+        chroma_ok = vector_repo.ping()
+        overall_ok = db_ok and chroma_ok
+
         return {
-            "status": "ok",
+            "status": "ok" if overall_ok else "degraded",
             "app": settings.app_name,
-            "indexed_notes": note_repo.count_notes(),
-            "indexed_chunks": vector_repo.count_chunks(),
+            "environment": settings.app_env,
+            "database": "ok" if db_ok else "error",
+            "chromadb": {
+                "status": "ok" if chroma_ok else "error",
+                "mode": vector_repo.mode,
+                "collection": vector_repo.collection_name,
+                "metric": vector_repo.distance_metric,
+                "chunks": vector_repo.count_chunks() if chroma_ok else 0,
+            },
+            "indexed_notes": note_repo.count_notes() if db_ok else 0,
+            "indexed_chunks": vector_repo.count_chunks() if chroma_ok else 0,
             "llm_provider": settings.llm_provider,
             "llm_configured": llm.is_configured(),
         }

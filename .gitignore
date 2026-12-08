@@ -12,13 +12,26 @@ htmlcov/
 .venv/
 venv/
 
-# Local runtime data (SQLite + ChromaDB)
+# Local runtime data & logs
 data/
 *.db
 *.sqlite3
+*.log
+debug.log
 
-# OS / Editor / GSD temporary artifacts
+# OS / Editor / Local Agent Harness Files
 .DS_Store
 Thumbs.db
 .taste-skill/
 shots/
+.agent/
+.agents/
+.gemini/
+.gsd/examples/
+.gsd/templates/
+adapters/
+scripts/
+GSD-STYLE.md
+PROJECT_RULES.md
+VERSION
+model_capabilities.yaml

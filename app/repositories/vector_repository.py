@@ -1,12 +1,13 @@
-"""Persistent ChromaDB repository for semantic chunk storage and filtered cosine search."""
+"""ChromaDB repository supporting local PersistentClient and remote HttpClient."""
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import chromadb
 from chromadb.api import ClientAPI
+from chromadb.config import Settings as ChromaSettings
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.services.chunking_service import TextChunk
 
 
@@ -25,25 +26,76 @@ class RetrievedChunk:
 
 
 class VectorRepository:
-    """Manages persistent ChromaDB chunk vectors and metadata filtering."""
+    """Manages ChromaDB chunk vectors and metadata filtering across local or HTTP modes."""
 
     def __init__(
         self,
         persist_directory: str | None = None,
-        collection_name: str = "kith_notes",
+        collection_name: str | None = None,
         client: ClientAPI | None = None,
+        *,
+        mode: Literal["persistent", "http"] = "persistent",
+        host: str = "localhost",
+        port: int = 8001,
+        ssl: bool = False,
+        distance_metric: Literal["cosine", "l2", "ip"] = "cosine",
+        anonymized_telemetry: bool = False,
     ) -> None:
+        settings = get_settings()
+        self.mode = mode
+        self.collection_name = collection_name or settings.chroma_collection
+        self.distance_metric = distance_metric
+
+        chroma_cfg = ChromaSettings(anonymized_telemetry=anonymized_telemetry)
+
         if client is not None:
             self.client = client
+        elif mode == "http":
+            self.client = chromadb.HttpClient(
+                host=host,
+                port=port,
+                ssl=ssl,
+                settings=chroma_cfg,
+            )
         else:
-            settings = get_settings()
             persist_path = persist_directory or settings.chroma_persist_dir
-            self.client = chromadb.PersistentClient(path=persist_path)
+            self.client = chromadb.PersistentClient(
+                path=persist_path,
+                settings=chroma_cfg,
+            )
 
         self.collection = self.client.get_or_create_collection(
-            name=collection_name,
-            metadata={"hnsw:space": "cosine"},
+            name=self.collection_name,
+            metadata={"hnsw:space": distance_metric},
         )
+
+    @classmethod
+    def from_settings(cls, settings: Settings | None = None) -> "VectorRepository":
+        """Construct a VectorRepository configured from application Settings."""
+        cfg = settings or get_settings()
+        cfg.ensure_data_dirs()
+        return cls(
+            persist_directory=cfg.chroma_persist_dir,
+            collection_name=cfg.chroma_collection,
+            mode=cfg.chroma_mode,
+            host=cfg.chroma_host,
+            port=cfg.chroma_port,
+            ssl=cfg.chroma_ssl,
+            distance_metric=cfg.chroma_distance_metric,
+            anonymized_telemetry=cfg.chroma_anonymized_telemetry,
+        )
+
+    def ping(self) -> bool:
+        """Verify ChromaDB connectivity via heartbeat or count."""
+        try:
+            self.client.heartbeat()
+            return True
+        except Exception:
+            try:
+                _ = self.collection.count()
+                return True
+            except Exception:
+                return False
 
     def upsert_note_chunks(
         self,
@@ -113,7 +165,6 @@ class VectorRepository:
         elif category_filter:
             where_filter = {"category": category_filter}
 
-        # When filtering, check matching item count first or cap gracefully
         n_results = min(max(1, top_k), total)
         query_kwargs: dict[str, Any] = {
             "query_embeddings": [query_embedding],

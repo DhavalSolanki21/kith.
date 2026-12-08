@@ -18,18 +18,35 @@ class Settings(BaseSettings):
     )
 
     app_name: str = Field(default="kith.")
-    app_env: str = Field(default="development")
+    app_env: Literal["development", "staging", "production"] = Field(default="development")
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://127.0.0.1:8000", "http://localhost:8000"]
+    )
 
+    # Relational Database
     database_url: str = Field(default="sqlite:///./data/kith.db")
+
+    # ChromaDB Vector Store Configuration
+    chroma_mode: Literal["persistent", "http"] = Field(default="persistent")
     chroma_persist_dir: str = Field(default="./data/chroma")
+    chroma_host: str = Field(default="localhost")
+    chroma_port: int = Field(default=8001)
+    chroma_ssl: bool = Field(default=False)
+    chroma_collection: str = Field(default="kith_notes")
+    chroma_distance_metric: Literal["cosine", "l2", "ip"] = Field(default="cosine")
+    chroma_anonymized_telemetry: bool = Field(default=False)
+
+    # Local Embedding Model
     embedding_model: str = Field(default="all-MiniLM-L6-v2")
 
+    # LLM Provider Configuration
     llm_provider: Literal["groq", "gemini"] = Field(default="groq")
     groq_api_key: str | None = Field(default=None)
     groq_model: str = Field(default="llama-3.3-70b-versatile")
     gemini_api_key: str | None = Field(default=None)
     gemini_model: str = Field(default="gemini-2.0-flash")
 
+    # Ingestion & Seeding
     seed_on_startup: bool = Field(default=True)
     seed_dir: str = Field(default="./seed_notes")
     chunk_token_target: int = Field(default=400)
@@ -37,8 +54,9 @@ class Settings(BaseSettings):
     max_upload_bytes: int = Field(default=10 * 1024 * 1024)
 
     def ensure_data_dirs(self) -> None:
-        """Ensure local persistence directories exist for SQLite and ChromaDB."""
-        Path(self.chroma_persist_dir).mkdir(parents=True, exist_ok=True)
+        """Ensure local persistence directories exist for SQLite and persistent ChromaDB."""
+        if self.chroma_mode == "persistent":
+            Path(self.chroma_persist_dir).mkdir(parents=True, exist_ok=True)
         if self.database_url.startswith("sqlite:///"):
             db_path = self.database_url.removeprefix("sqlite:///")
             if db_path and db_path != ":memory:":

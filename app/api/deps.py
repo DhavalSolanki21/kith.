@@ -19,10 +19,8 @@ from app.services.search_service import SearchService
 
 @lru_cache(maxsize=1)
 def get_vector_repository() -> VectorRepository:
-    """Return cached persistent ChromaDB repository."""
-    settings = get_settings()
-    settings.ensure_data_dirs()
-    return VectorRepository(persist_directory=settings.chroma_persist_dir)
+    """Return cached ChromaDB repository configured from Settings."""
+    return VectorRepository.from_settings(get_settings())
 
 
 @lru_cache(maxsize=1)

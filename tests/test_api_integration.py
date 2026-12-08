@@ -188,7 +188,12 @@ def test_workspace_html_and_health_endpoints(api_client: TestClient) -> None:
     html_res = api_client.get("/")
     assert html_res.status_code == 200
     assert "kith" in html_res.text
+    assert "chat-maximize-btn" in html_res.text
 
     health_res = api_client.get("/api/health")
     assert health_res.status_code == 200
-    assert health_res.json()["status"] == "ok"
+    health = health_res.json()
+    assert health["status"] == "ok"
+    assert health["database"] == "ok"
+    assert health["chromadb"]["status"] == "ok"
+    assert health["chromadb"]["metric"] == "cosine"
