@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,6 +25,27 @@ class Settings(BaseSettings):
 
     # Relational Database (SQLite or PostgreSQL URL)
     database_url: str = Field(default="sqlite:///./data/kith.db")
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def validate_database_url(cls, value: str) -> str:
+        """Strip accidental whitespace/quotes and reject unreplaced template placeholders."""
+        if not isinstance(value, str):
+            raise ValueError("DATABASE_URL must be a string.")
+        cleaned = value.strip().strip('"').strip("'").strip()
+        if not cleaned:
+            raise ValueError("DATABASE_URL cannot be empty.")
+        if "<password>" in cleaned:
+            raise ValueError(
+                "DATABASE_URL contains an unreplaced '<password>' placeholder. "
+                "Replace it with your actual database password."
+            )
+        if "<pooler-host>" in cleaned:
+            raise ValueError(
+                "DATABASE_URL contains an unreplaced '<pooler-host>' placeholder. "
+                "Replace it with your actual Supabase pooler hostname."
+            )
+        return cleaned
 
     # Supabase Authentication
     supabase_url: str | None = Field(default=None)
