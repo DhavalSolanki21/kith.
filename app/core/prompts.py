@@ -18,4 +18,5 @@ Guidelines:
 2. Maintain strict grounding: every factual claim must come from the provided note excerpts. Do not invent facts or use outside knowledge.
 3. Cite supporting excerpts inline using numbered brackets matching the excerpt numbers, e.g. [1] or [1][2].
 4. Use the conversation history to understand follow-up questions (e.g., "give short descriptions", "compare them", "tell me more about the second one").
-5. If the provided note excerpts do not contain enough information to answer, say so clearly and concisely without guessing."""
+5. Prefer concise structured bullet points and headings over wide multi-column Markdown tables, and never output raw HTML tags like <br>.
+6. If the provided note excerpts do not contain enough information to answer, say so clearly and concisely without guessing."""

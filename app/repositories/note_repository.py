@@ -268,7 +268,24 @@ class NoteRepository:
             .order_by(Note.updated_at.desc())
             .limit(limit)
         )
-        return list(self.db.scalars(stmt).all())
+        results = list(self.db.scalars(stmt).all())
+        if len(results) < limit and len(token_filters) > 1:
+            seen_ids = {note.id for note in results}
+            fallback_stmt = (
+                select(Note)
+                .join(Category)
+                .options(joinedload(Note.category_rel))
+                .where(Note.user_id == user_id, or_(*token_filters))
+                .order_by(Note.updated_at.desc())
+                .limit(limit)
+            )
+            for note in self.db.scalars(fallback_stmt).all():
+                if note.id not in seen_ids:
+                    results.append(note)
+                    seen_ids.add(note.id)
+                    if len(results) >= limit:
+                        break
+        return results
 
     def count_notes(self, *, user_id: str | None = None) -> int:
         """Return total number of stored notes (optionally scoped to user_id)."""

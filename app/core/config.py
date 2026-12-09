@@ -86,7 +86,7 @@ class Settings(BaseSettings):
     seed_dir: str = Field(default="./seed_notes")
     chunk_token_target: int = Field(default=400)
     chunk_token_overlap: int = Field(default=50)
-    max_upload_bytes: int = Field(default=10 * 1024 * 1024)
+    max_upload_bytes: int = Field(default=25 * 1024 * 1024)
 
     @property
     def resolved_vector_backend(self) -> Literal["pgvector", "chroma"]:

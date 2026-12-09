@@ -4,6 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>kith.</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23335c47'/%3E%3Ctext x='6' y='23' font-family='Georgia,serif' font-size='20' font-weight='700' fill='%23ffffff'%3Ek.%3C/text%3E%3C/svg%3E"
+  />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
@@ -16,38 +21,82 @@
 <body>
   <!-- Auth View (shown when Supabase Auth is enabled and user is signed out) -->
   <div class="auth-view hidden" id="auth-view">
-    <div class="auth-card">
-      <div class="auth-brand">
-        <span class="wordmark">kith<span class="wordmark-dot">.</span></span>
-        <p class="auth-subtitle">Personal knowledge workspace</p>
-      </div>
-
-      <button type="button" id="google-auth-btn" class="google-btn">
-        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-          <path fill="currentColor" d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z"/>
-        </svg>
-        <span>Continue with Google</span>
-      </button>
-
-      <div class="auth-divider"><span>or</span></div>
-
-      <div class="view-switcher auth-tabs" role="tablist">
-        <button type="button" id="auth-tab-signin" class="switch-btn is-active" role="tab" aria-selected="true">Sign in</button>
-        <button type="button" id="auth-tab-signup" class="switch-btn" role="tab" aria-selected="false">Create account</button>
-      </div>
-
-      <form id="auth-form" class="note-form">
-        <div class="form-row">
-          <label for="auth-email-input">Email</label>
-          <input type="email" id="auth-email-input" placeholder="you@example.com" required />
+    <div class="auth-split">
+      <section class="auth-hero" aria-label="About kith">
+        <div class="auth-hero-top">
+          <span class="auth-hero-wordmark">kith<span class="auth-hero-dot">.</span></span>
         </div>
-        <div class="form-row">
-          <label for="auth-password-input">Password</label>
-          <input type="password" id="auth-password-input" placeholder="••••••••" minlength="6" required />
+
+        <div class="auth-hero-copy">
+          <h1 class="auth-hero-title">
+            Good ideas<br />
+            <em>grow together.</em>
+          </h1>
+          <p class="auth-hero-subtitle">
+            A place to collect what you learn and connect what you know.
+          </p>
         </div>
-        <button type="submit" id="auth-submit-btn" class="btn-primary auth-submit">Sign in</button>
-      </form>
-      <div class="ingest-feedback hidden" id="auth-feedback"></div>
+
+        <div class="auth-hero-visual" aria-hidden="true">
+          <svg viewBox="0 0 280 170" class="auth-illustration" fill="none">
+            <ellipse cx="140" cy="88" rx="116" ry="44" transform="rotate(-10 140 88)" stroke="rgba(255,255,255,0.22)" stroke-width="1.2" />
+            <circle cx="42" cy="112" r="2.5" fill="rgba(255,255,255,0.55)" />
+            <circle cx="242" cy="64" r="2.5" fill="rgba(255,255,255,0.55)" />
+            <circle cx="215" cy="34" r="2" fill="rgba(255,255,255,0.4)" />
+            <rect x="70" y="34" width="96" height="82" rx="10" transform="rotate(-10 70 34)" fill="#244635" stroke="rgba(255,255,255,0.14)" />
+            <rect x="120" y="28" width="96" height="84" rx="10" transform="rotate(8 120 28)" fill="#89a997" fill-opacity="0.72" />
+            <rect x="86" y="46" width="106" height="86" rx="10" transform="rotate(-3 86 46)" fill="#f7f7f4" />
+            <polyline points="104,82 124,68 148,78 172,62" stroke="#2f5240" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="104" cy="82" r="3" fill="#2f5240" />
+            <circle cx="124" cy="68" r="3.5" fill="#f7f7f4" stroke="#2f5240" stroke-width="2" />
+            <circle cx="148" cy="78" r="3" fill="#2f5240" />
+            <circle cx="172" cy="62" r="3.5" fill="#9bc1ab" stroke="#2f5240" stroke-width="2" />
+            <line x1="104" y1="100" x2="168" y2="97" stroke="rgba(47,82,64,0.22)" stroke-width="2.5" stroke-linecap="round" />
+            <line x1="105" y1="110" x2="152" y2="108" stroke="rgba(47,82,64,0.18)" stroke-width="2.5" stroke-linecap="round" />
+          </svg>
+        </div>
+
+        <div class="auth-hero-footer">
+          <span>PERSONAL KNOWLEDGE WORKSPACE</span>
+        </div>
+      </section>
+
+      <section class="auth-panel">
+        <div class="auth-panel-header">
+          <span class="auth-eyebrow"><span class="auth-eyebrow-dot"></span> KITH WORKSPACE</span>
+          <h2 class="auth-heading">Welcome back</h2>
+          <p class="auth-subtitle">Sign in to your personal knowledge workspace.</p>
+        </div>
+
+        <div class="auth-card">
+          <div class="view-switcher auth-tabs" role="tablist">
+            <button type="button" id="auth-tab-signin" class="switch-btn is-active" role="tab" aria-selected="true">Sign in</button>
+            <button type="button" id="auth-tab-signup" class="switch-btn" role="tab" aria-selected="false">Create account</button>
+          </div>
+
+          <button type="button" id="google-auth-btn" class="google-btn">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+              <path fill="currentColor" d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27 3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10 5.35 0 9.25-3.67 9.25-9.09 0-1.15-.15-1.81-.15-1.81Z"/>
+            </svg>
+            <span>Continue with Google</span>
+          </button>
+
+          <div class="auth-divider"><span>or use your email</span></div>
+
+          <form id="auth-form" class="note-form">
+            <div class="form-row">
+              <label for="auth-email-input">Email</label>
+              <input type="email" id="auth-email-input" placeholder="you@example.com" required />
+            </div>
+            <div class="form-row">
+              <label for="auth-password-input">Password</label>
+              <input type="password" id="auth-password-input" placeholder="••••••••" minlength="6" required />
+            </div>
+            <button type="submit" id="auth-submit-btn" class="btn-primary auth-submit">Sign in &rarr;</button>
+          </form>
+          <div class="ingest-feedback hidden" id="auth-feedback"></div>
+        </div>
+      </section>
     </div>
   </div>
 
@@ -110,6 +159,18 @@
           </button>
           <button
             type="button"
+            id="mobile-search-close-btn"
+            class="search-close-mobile hidden"
+            aria-label="Close search"
+            title="Close search"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+          <button
+            type="button"
             id="search-mode-toggle"
             class="mode-pill is-semantic"
             aria-pressed="true"
@@ -118,12 +179,48 @@
             Semantic
           </button>
         </div>
-        <div class="user-bar hidden" id="user-account-bar">
-          <span class="user-email mono" id="user-email-badge"></span>
-          <button type="button" id="sign-out-btn" class="btn-ghost">Sign out</button>
+        <div class="topbar-actions">
+          <div class="user-bar hidden" id="user-account-bar">
+            <span class="user-email mono" id="user-email-badge"></span>
+            <button type="button" id="sign-out-btn" class="btn-ghost">Sign out</button>
+          </div>
+          <button
+            type="button"
+            id="mobile-search-btn"
+            class="icon-btn mobile-only-btn"
+            aria-label="Search notes"
+            title="Search notes (⌘K)"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+          </button>
+          <div class="mobile-user-wrap hidden" id="mobile-user-wrap">
+            <button
+              type="button"
+              id="mobile-user-btn"
+              class="mobile-avatar-btn"
+              aria-haspopup="true"
+              aria-expanded="false"
+              title="Account"
+            >
+              <span id="mobile-user-initial">U</span>
+            </button>
+            <div class="user-dropdown hidden" id="user-dropdown" role="menu">
+              <div class="user-dropdown-email mono" id="mobile-user-email"></div>
+              <button type="button" id="mobile-sign-out-btn" class="btn-ghost user-dropdown-signout">Sign out</button>
+            </div>
+          </div>
         </div>
       </div>
     </header>
+
+    <!-- Mobile / Tablet Segmented Workspace Switcher (<= 1024px) -->
+    <nav class="mobile-tab-bar" id="mobile-tab-bar" aria-label="Mobile workspace sections">
+      <button type="button" class="mobile-tab-btn is-active" data-mobile-tab="notes">Notes</button>
+      <button type="button" class="mobile-tab-btn" data-mobile-tab="chat">Ask AI</button>
+    </nav>
 
     <!-- View 1: Library (64% Left / 36% Right Split, or Maximized Chat) -->
     <main class="workspace-view" id="view-library">
@@ -199,6 +296,32 @@
       <!-- Right Pane: Grounded RAG Assistant -->
       <aside class="pane pane-right" id="pane-chat" aria-label="Grounded Assistant">
         <div class="pane-subheader chat-header">
+          <div class="chat-thread-controls">
+            <div class="thread-dropdown-wrap">
+              <button
+                type="button"
+                id="chat-thread-btn"
+                class="thread-btn"
+                aria-haspopup="true"
+                aria-expanded="false"
+                title="Switch chat thread"
+              >
+                <svg class="thread-menu-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="4" y1="6" x2="20" y2="6" />
+                  <line x1="4" y1="12" x2="20" y2="12" />
+                  <line x1="4" y1="18" x2="20" y2="18" />
+                </svg>
+                <span id="chat-thread-title" class="thread-btn-title">New chat</span>
+                <svg class="thread-chevron-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+              <div class="thread-popover hidden" id="chat-thread-popover" role="menu">
+                <div class="thread-popover-list" id="chat-thread-list"></div>
+              </div>
+            </div>
+            <button type="button" id="chat-new-btn" class="btn-ghost thread-new-btn" title="Start a new chat">+ New</button>
+          </div>
           <div class="scope-control">
             <label class="sr-only" for="chat-scope-select">Scope</label>
             <select id="chat-scope-select" class="scope-select" aria-label="RAG scope">
@@ -233,14 +356,14 @@
             <div class="chat-empty" id="chat-empty">
               <p class="chat-empty-heading">Ask your notes</p>
               <div class="prompt-suggestions">
-                <button type="button" class="suggestion-chip" data-prompt="How does grounded generation cite sources?">
-                  How does grounded generation cite sources?
+                <button type="button" class="suggestion-chip" data-prompt="Summarize my most recent notes.">
+                  Summarize my most recent notes.
                 </button>
-                <button type="button" class="suggestion-chip" data-prompt="How does ChromaDB use HNSW and cosine similarity?">
-                  How does ChromaDB use HNSW and cosine similarity?
+                <button type="button" class="suggestion-chip" data-prompt="What are the key takeaways across my workspace?">
+                  What are the key takeaways across my workspace?
                 </button>
-                <button type="button" class="suggestion-chip" data-prompt="Summarize SQLite WAL and session lifecycle rules.">
-                  Summarize SQLite WAL and session lifecycle rules.
+                <button type="button" class="suggestion-chip" data-prompt="Find action items or deadlines in my documents.">
+                  Find action items or deadlines in my documents.
                 </button>
               </div>
             </div>
@@ -319,7 +442,7 @@
           <section class="ingest-panel">
             <h2>Upload</h2>
             <div class="dropzone" id="file-dropzone" tabindex="0" role="button" aria-label="Upload .md, .txt, or .pdf">
-              <input type="file" id="file-input" accept=".md,.txt,.pdf" class="sr-only" />
+              <input type="file" id="file-input" accept=".md,.markdown,.txt,.pdf,.docx,.csv,.json,.rst,.log" class="sr-only" />
               <div class="dropzone-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />

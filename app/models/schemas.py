@@ -188,6 +188,7 @@ class ChatRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=2000)
     category_filter: str | None = Field(default=None, max_length=120)
     note_id_filter: str | None = Field(default=None, max_length=64)
+    session_id: str | None = Field(default=None, max_length=64)
     history: list[ChatHistoryTurn] = Field(default_factory=list, max_length=16)
 
     @field_validator("query")
@@ -227,3 +228,60 @@ class ChatResponse(BaseModel):
     sources: list[ChatSource]
     scope_label: str = "All notes"
     grounded: bool = True
+    session_id: str | None = None
+    session_title: str | None = None
+
+
+class ChatSessionCreate(BaseModel):
+    """Payload for creating a new empty chat session."""
+
+    title: str = Field(default="New chat", min_length=1, max_length=100)
+    scope_category: str | None = Field(default=None, max_length=120)
+    scope_note_id: str | None = Field(default=None, max_length=64)
+
+    @field_validator("title")
+    @classmethod
+    def _clean_title(cls, value: str) -> str:
+        cleaned = value.strip()
+        return cleaned or "New chat"
+
+
+class ChatSessionRename(BaseModel):
+    """Payload for renaming an existing chat session."""
+
+    title: str = Field(..., min_length=1, max_length=100)
+
+    @field_validator("title")
+    @classmethod
+    def _clean_title(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Title cannot be empty.")
+        return cleaned
+
+
+class ChatMessageRead(BaseModel):
+    """Serialized chat message returned inside a session detail response."""
+
+    id: str
+    role: Literal["user", "assistant"]
+    content: str
+    sources: list[ChatSource] = Field(default_factory=list)
+    created_at: UTCDatetime
+
+
+class ChatSessionSummary(BaseModel):
+    """Compact chat session metadata for the thread switcher."""
+
+    id: str
+    title: str
+    scope_category: str | None = None
+    scope_note_id: str | None = None
+    created_at: UTCDatetime
+    updated_at: UTCDatetime
+
+
+class ChatSessionDetail(ChatSessionSummary):
+    """Full chat session with ordered messages."""
+
+    messages: list[ChatMessageRead] = Field(default_factory=list)

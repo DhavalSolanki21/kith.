@@ -170,7 +170,7 @@ function formatExactTime(isoString) {
 }
 
 function renderSimpleMarkdown(raw) {
-  const escaped = escapeHtml(raw);
+  const escaped = escapeHtml(raw).replace(/&lt;br\s*\/?&gt;/gi, "<br>");
   const lines = escaped.split("\n");
   const html = [];
   let inList = false;
@@ -184,7 +184,54 @@ function renderSimpleMarkdown(raw) {
     }
   };
 
-  for (const line of lines) {
+  const formatInline = (text) =>
+    text
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+
+  const formatTableCell = (rawCell) => {
+    const segments = rawCell
+      .trim()
+      .split(/<br>/i)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (segments.length === 0) return "";
+    const bulletRegex = /^(?:•|[-*+])\s+/;
+    if (segments.some((s) => bulletRegex.test(s))) {
+      const parts = [];
+      let bulletItems = [];
+      const flushBullets = () => {
+        if (bulletItems.length) {
+          parts.push(`<ul class="table-bullets">${bulletItems.map((b) => `<li>${b}</li>`).join("")}</ul>`);
+          bulletItems = [];
+        }
+      };
+      for (const seg of segments) {
+        if (bulletRegex.test(seg)) {
+          bulletItems.push(formatInline(seg.replace(bulletRegex, "")));
+        } else {
+          flushBullets();
+          parts.push(`<span class="cell-line">${formatInline(seg)}</span>`);
+        }
+      }
+      flushBullets();
+      return parts.join("");
+    }
+    return segments.map((s) => formatInline(s)).join("<br>");
+  };
+
+  const isTableRow = (ln) => ln.trim().startsWith("|") && ln.trim().endsWith("|");
+  const isTableSep = (ln) => /^\|[\s:-]+(\|[\s:-]+)+\|?$/.test(ln.trim());
+  const parseCells = (ln) =>
+    ln
+      .trim()
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .split("|")
+      .map((c) => formatTableCell(c));
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
     if (line.startsWith("```")) {
       flushList();
       if (!inCode) {
@@ -208,9 +255,25 @@ function renderSimpleMarkdown(raw) {
       continue;
     }
 
-    const formatted = trimmed
-      .replace(/`([^`]+)`/g, "<code>$1</code>")
-      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    // Markdown table block
+    if (isTableRow(trimmed) && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+      flushList();
+      const headers = parseCells(trimmed);
+      i += 1; // skip separator
+      const rows = [];
+      while (i + 1 < lines.length && isTableRow(lines[i + 1])) {
+        i += 1;
+        rows.push(parseCells(lines[i]));
+      }
+      const thead = `<thead><tr>${headers.map((h) => `<th>${h}</th>`).join("")}</tr></thead>`;
+      const tbody = `<tbody>${rows
+        .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`)
+        .join("")}</tbody>`;
+      html.push(`<div class="table-wrap"><table>${thead}${tbody}</table></div>`);
+      continue;
+    }
+
+    const formatted = formatInline(trimmed);
 
     if (trimmed.startsWith("### ")) {
       flushList();
@@ -221,12 +284,12 @@ function renderSimpleMarkdown(raw) {
     } else if (trimmed.startsWith("# ")) {
       flushList();
       html.push(`<h1>${formatted.slice(2)}</h1>`);
-    } else if (/^[-*+]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed)) {
+    } else if (/^(?:[-*+•]|\d+\.)\s+/.test(trimmed)) {
       if (!inList) {
         html.push("<ul>");
         inList = true;
       }
-      const itemText = formatted.replace(/^([-*+]|\d+\.)\s+/, "");
+      const itemText = formatted.replace(/^(?:[-*+•]|\d+\.)\s+/, "");
       html.push(`<li>${itemText}</li>`);
     } else {
       flushList();
@@ -244,6 +307,13 @@ function renderSimpleMarkdown(raw) {
 function switchView(viewName) {
   state.view = viewName;
   const isLibrary = viewName === "library";
+  if (els.appShell) {
+    els.appShell.setAttribute("data-view", viewName);
+  }
+  const mobileTabBar = document.getElementById("mobile-tab-bar");
+  if (mobileTabBar) {
+    mobileTabBar.classList.toggle("hidden", !isLibrary);
+  }
   els.viewLibrary.classList.toggle("hidden", !isLibrary);
   els.viewIngest.classList.toggle("hidden", isLibrary);
   els.tabLibrary.classList.toggle("is-active", isLibrary);
@@ -255,6 +325,9 @@ function switchView(viewName) {
 function setChatMaximized(maximized) {
   state.isChatMaximized = Boolean(maximized);
   els.viewLibrary.classList.toggle("is-chat-maximized", state.isChatMaximized);
+  if (els.appShell) {
+    els.appShell.classList.toggle("is-chat-fullscreen", state.isChatMaximized);
+  }
   els.chatMaximizeBtn.classList.toggle("is-active", state.isChatMaximized);
   els.chatMaximizeBtn.setAttribute("aria-pressed", String(state.isChatMaximized));
   els.chatMaximizeBtn.setAttribute(
@@ -468,7 +541,7 @@ function buildNoteRow(note, opts = {}) {
   `;
 
   tr.addEventListener("click", (e) => {
-    if (e.target.closest(".row-inspect-btn")) {
+    if (e.target.closest(".row-inspect-btn") || window.innerWidth <= 768) {
       openNoteDrawer(note.id);
       return;
     }
@@ -571,6 +644,10 @@ async function runSearch(query) {
     if (!res.ok) throw new Error("Search failed");
     const data = await res.json();
     state.searchResults = data.results;
+    if (window.innerWidth <= 1024) {
+      switchView("library");
+      setMobileTab("notes");
+    }
     renderTree();
   } catch (err) {
     console.error(err);
@@ -592,11 +669,12 @@ function parseChatScope() {
 
 function renderFormattedAnswer(answerText, sources) {
   const renderedHtml = renderSimpleMarkdown(answerText);
-  return renderedHtml.replace(/\[(\d+)\]/g, (_match, numStr) => {
+  return renderedHtml.replace(/\[(\d+)\]([.,;:?!]?)/g, (_match, numStr, punct) => {
     const idx = Number(numStr);
     const matchingSource = sources.find((s) => s.index === idx);
-    if (!matchingSource) return `[${numStr}]`;
-    return `<button type="button" class="cite-badge" data-note-id="${escapeHtml(matchingSource.note_id)}" title="${escapeHtml(matchingSource.note_filename)} — ${escapeHtml(matchingSource.section)}">[${numStr}]</button>`;
+    if (!matchingSource) return `[${numStr}]${punct || ""}`;
+    const btn = `<button type="button" class="cite-badge" data-note-id="${escapeHtml(matchingSource.note_id)}" title="${escapeHtml(matchingSource.note_filename)} — ${escapeHtml(matchingSource.section)}">[${numStr}]</button>`;
+    return punct ? `<span class="cite-wrap">${btn}${punct}</span>` : btn;
   });
 }
 
@@ -701,6 +779,7 @@ async function submitChat(queryText) {
         query,
         category_filter: scope.category_filter,
         note_id_filter: scope.note_id_filter,
+        session_id: state.activeSessionId || null,
         history: state.chatHistory.slice(-8),
       }),
     });
@@ -714,6 +793,12 @@ async function submitChat(queryText) {
       return;
     }
     const data = await res.json();
+    if (data.session_id) {
+      state.activeSessionId = data.session_id;
+      const titleEl = document.getElementById("chat-thread-title");
+      if (titleEl) titleEl.textContent = data.session_title || "New chat";
+      if (typeof loadChatSessions === "function") loadChatSessions(false);
+    }
     state.chatHistory.push({ role: "user", content: query });
     state.chatHistory.push({ role: "assistant", content: data.answer });
     if (state.chatHistory.length > 16) {
@@ -1049,8 +1134,18 @@ function showWorkspaceForSession(session) {
   if (state.authEnabled && state.userEmail) {
     els.userEmailBadge.textContent = state.userEmail;
     els.userAccountBar.classList.remove("hidden");
+    const mobileUserWrap = document.getElementById("mobile-user-wrap");
+    const mobileUserInitial = document.getElementById("mobile-user-initial");
+    const mobileUserEmail = document.getElementById("mobile-user-email");
+    if (mobileUserWrap && mobileUserInitial && mobileUserEmail) {
+      mobileUserInitial.textContent = state.userEmail.charAt(0).toUpperCase();
+      mobileUserEmail.textContent = state.userEmail;
+      mobileUserWrap.classList.remove("hidden");
+    }
   } else {
     els.userAccountBar.classList.add("hidden");
+    const mobileUserWrap = document.getElementById("mobile-user-wrap");
+    if (mobileUserWrap) mobileUserWrap.classList.add("hidden");
   }
 }
 
@@ -1163,4 +1258,212 @@ document.addEventListener("DOMContentLoaded", async () => {
   } catch (err) {
     console.error("Failed to initialize kith. workspace:", err);
   }
+});
+
+
+function setMobileTab(tab) {
+  const shell = document.getElementById("app-shell");
+  if (!shell) return;
+  shell.setAttribute("data-mobile-tab", tab);
+  document.querySelectorAll(".mobile-tab-btn").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.mobileTab === tab);
+  });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  setMobileTab("notes");
+
+  document.querySelectorAll(".mobile-tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      setMobileTab(btn.dataset.mobileTab || "notes");
+    });
+  });
+
+  const topbar = document.querySelector(".topbar");
+  const mobileSearchBtn = document.getElementById("mobile-search-btn");
+  const mobileSearchCloseBtn = document.getElementById("mobile-search-close-btn");
+  if (mobileSearchBtn && topbar) {
+    mobileSearchBtn.addEventListener("click", () => {
+      topbar.classList.add("is-mobile-search-open");
+      if (els.searchInput) els.searchInput.focus();
+    });
+  }
+
+  if (mobileSearchCloseBtn && topbar) {
+    mobileSearchCloseBtn.addEventListener("click", () => {
+      topbar.classList.remove("is-mobile-search-open");
+      if (els.searchInput && els.searchInput.value) {
+        els.searchInput.value = "";
+        runSearch("");
+      }
+    });
+  }
+
+  if (els.searchInput && topbar) {
+    els.searchInput.addEventListener("blur", (e) => {
+      const nextTarget = e.relatedTarget;
+      if (nextTarget && topbar.contains(nextTarget)) return;
+      if (!els.searchInput.value.trim()) {
+        topbar.classList.remove("is-mobile-search-open");
+      }
+    });
+  }
+
+  const mobileUserBtn = document.getElementById("mobile-user-btn");
+  const userDropdown = document.getElementById("user-dropdown");
+  if (mobileUserBtn && userDropdown) {
+    mobileUserBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const isHidden = userDropdown.classList.toggle("hidden");
+      mobileUserBtn.setAttribute("aria-expanded", String(!isHidden));
+    });
+    document.addEventListener("click", () => {
+      userDropdown.classList.add("hidden");
+      mobileUserBtn.setAttribute("aria-expanded", "false");
+    });
+  }
+
+  const mobileSignOutBtn = document.getElementById("mobile-sign-out-btn");
+  if (mobileSignOutBtn && els.signOutBtn) {
+    mobileSignOutBtn.addEventListener("click", () => els.signOutBtn.click());
+  }
+});
+
+
+function renderChatThreadList(sessions) {
+  const list = document.getElementById("chat-thread-list");
+  if (!list) return;
+  if (!sessions.length) {
+    list.innerHTML = `<div class="thread-item"><span class="thread-item-time">No saved chats yet</span></div>`;
+    return;
+  }
+  list.innerHTML = "";
+  sessions.forEach((s) => {
+    const item = document.createElement("div");
+    item.className = `thread-item${s.id === state.activeSessionId ? " is-active" : ""}`;
+    item.innerHTML = `
+      <div class="thread-item-main">
+        <div class="thread-item-title">${escapeHtml(s.title)}</div>
+        <div class="thread-item-time">${formatRelativeTime(s.updated_at)}</div>
+      </div>
+      <div class="thread-item-actions">
+        <button type="button" class="thread-action-btn" data-action="rename" title="Rename">✎</button>
+        <button type="button" class="thread-action-btn" data-action="delete" title="Delete">🗑</button>
+      </div>
+    `;
+    item.querySelector(".thread-item-main").addEventListener("click", () => {
+      selectChatSession(s.id);
+      document.getElementById("chat-thread-popover")?.classList.add("hidden");
+    });
+    item.querySelector('[data-action="rename"]').addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const next = window.prompt("Rename chat:", s.title);
+      if (!next || !next.trim()) return;
+      const res = await apiFetch(`/api/chats/${encodeURIComponent(s.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: next.trim() }),
+      });
+      if (res.ok) {
+        if (s.id === state.activeSessionId) {
+          const titleEl = document.getElementById("chat-thread-title");
+          if (titleEl) titleEl.textContent = next.trim();
+        }
+        await loadChatSessions(false);
+      }
+    });
+    item.querySelector('[data-action="delete"]').addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (!window.confirm(`Delete "${s.title}"?`)) return;
+      const res = await apiFetch(`/api/chats/${encodeURIComponent(s.id)}`, { method: "DELETE" });
+      if (res.ok) {
+        if (s.id === state.activeSessionId) startNewChat();
+        await loadChatSessions(false);
+      }
+    });
+    list.appendChild(item);
+  });
+}
+
+async function loadChatSessions(autoLoadLatest = true) {
+  try {
+    const res = await apiFetch("/api/chats");
+    if (!res.ok) return;
+    const sessions = await res.json();
+    state.chatSessions = sessions;
+    renderChatThreadList(sessions);
+    if (autoLoadLatest && sessions.length > 0 && !state.activeSessionId) {
+      await selectChatSession(sessions[0].id);
+    }
+  } catch (err) {
+    console.warn("Unable to load chat sessions:", err);
+  }
+}
+
+async function selectChatSession(sessionId) {
+  const res = await apiFetch(`/api/chats/${encodeURIComponent(sessionId)}`);
+  if (!res.ok) return;
+  const detail = await res.json();
+  state.activeSessionId = detail.id;
+  state.chatHistory = [];
+  const titleEl = document.getElementById("chat-thread-title");
+  if (titleEl) titleEl.textContent = detail.title;
+
+  els.chatThread.innerHTML = "";
+  if (!detail.messages.length) {
+    if (els.chatEmpty) els.chatThread.appendChild(els.chatEmpty);
+  } else {
+    detail.messages.forEach((msg) => {
+      state.chatHistory.push({ role: msg.role, content: msg.content });
+      appendChatMessage(msg.role, msg.content, {
+        sources: msg.sources || [],
+        scopeLabel: detail.scope_category || "All notes",
+      });
+    });
+  }
+  renderChatThreadList(state.chatSessions || []);
+}
+
+function startNewChat() {
+  state.activeSessionId = null;
+  state.chatHistory = [];
+  const titleEl = document.getElementById("chat-thread-title");
+  if (titleEl) titleEl.textContent = "New chat";
+  els.chatThread.innerHTML = "";
+  if (els.chatEmpty) {
+    els.chatEmpty.classList.remove("hidden");
+    els.chatThread.appendChild(els.chatEmpty);
+  }
+  renderChatThreadList(state.chatSessions || []);
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const threadBtn = document.getElementById("chat-thread-btn");
+  const popover = document.getElementById("chat-thread-popover");
+  const newBtn = document.getElementById("chat-new-btn");
+
+  if (threadBtn && popover) {
+    threadBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const hidden = popover.classList.toggle("hidden");
+      threadBtn.setAttribute("aria-expanded", String(!hidden));
+      if (!hidden) loadChatSessions(false);
+    });
+    document.addEventListener("click", () => {
+      popover.classList.add("hidden");
+      threadBtn.setAttribute("aria-expanded", "false");
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        popover.classList.add("hidden");
+        threadBtn.setAttribute("aria-expanded", "false");
+      }
+    });
+  }
+
+  if (newBtn) {
+    newBtn.addEventListener("click", () => startNewChat());
+  }
+
+  setTimeout(() => loadChatSessions(true), 400);
 });

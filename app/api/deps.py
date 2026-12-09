@@ -12,6 +12,7 @@ from app.db.database import get_db, get_session_factory
 from app.models.schemas import CurrentUser
 from app.repositories.note_repository import NoteRepository
 from app.repositories.vector_repository import PgVectorRepository, VectorRepository
+from app.repositories.chat_repository import ChatRepository
 from app.services.ai.embedding_service import EmbeddingService
 from app.services.ai.llm_client import LLMClient
 from app.services.ai.metadata_service import MetadataService
@@ -238,3 +239,8 @@ def get_chat_service(
         embedding_service=embedding_service,
         llm_client=llm_client,
     )
+
+
+def get_chat_repository(db: Session = Depends(get_db)) -> ChatRepository:
+    """Provide ChatRepository bound to the current request's database session."""
+    return ChatRepository(db)

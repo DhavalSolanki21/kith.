@@ -87,12 +87,12 @@ class SearchService:
             reverse=True,
         )
 
-        # Keep genuinely relevant semantic matches (>= 0.20), falling back to top 2 >= 0.12
+        # Keep strong semantic matches (>= 0.20), falling back to top closest matches
         strong_hits = [h for h in sorted_hits if h.similarity >= 0.20]
         if strong_hits:
             ordered_hits = strong_hits[:limit]
         else:
-            ordered_hits = [h for h in sorted_hits if h.similarity >= 0.12][:2]
+            ordered_hits = [h for h in sorted_hits if h.similarity > 0.0][: min(limit, 5)]
 
         notes_map = self.note_repo.get_notes_by_ids([h.note_id for h in ordered_hits], user_id=user_id)
         results: list[SearchResultItem] = []

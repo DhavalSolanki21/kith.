@@ -5,9 +5,10 @@ import io
 from pathlib import Path
 import re
 
+from docx import Document
 from pypdf import PdfReader
 
-SUPPORTED_EXTENSIONS = {".md", ".txt", ".pdf"}
+SUPPORTED_EXTENSIONS = {".md", ".markdown", ".txt", ".pdf", ".docx", ".csv", ".json", ".rst", ".log"}
 
 _ALL_CAPS_HEADING_RE = re.compile(r"^[A-Z][A-Z0-9 &,/()-]{2,60}$")
 
@@ -108,8 +109,9 @@ def extract_text_from_bytes(filename: str, data: bytes) -> ExtractedDocument:
     """Extract UTF-8 text from .md, .txt, or .pdf bytes."""
     ext = Path(filename).suffix.lower()
     if ext not in SUPPORTED_EXTENSIONS:
+        supported_list = ", ".join(sorted(SUPPORTED_EXTENSIONS))
         raise ValueError(
-            f"Unsupported file type '{ext or 'unknown'}'. Supported types: .md, .txt, .pdf."
+            f"Unsupported file type '{ext or 'unknown'}'. Supported types: {supported_list}."
         )
     if not data:
         raise ValueError("Uploaded file is empty.")
@@ -124,6 +126,27 @@ def extract_text_from_bytes(filename: str, data: bytes) -> ExtractedDocument:
             title=_infer_title(filename, content),
             content=content,
             file_type="pdf",
+        )
+
+    if ext == ".docx":
+        doc = Document(io.BytesIO(data))
+        parts: list[str] = []
+        for para in doc.paragraphs:
+            text = para.text.strip()
+            if text:
+                parts.append(text)
+        for table in doc.tables:
+            for row in table.rows:
+                cells = [cell.text.strip() for cell in row.cells if cell.text.strip()]
+                if cells:
+                    parts.append(" | ".join(cells))
+        content = _normalize_extracted_lines("\n\n".join(parts))
+        if not content:
+            raise ValueError("No extractable text found in the uploaded Word document.")
+        return ExtractedDocument(
+            title=_infer_title(filename, content),
+            content=content,
+            file_type="docx",
         )
 
     try:
