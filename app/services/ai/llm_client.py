@@ -137,8 +137,9 @@ class LLMClient:
         messages.append({"role": "user", "content": user_prompt})
 
         models_to_try = [self.settings.groq_model]
-        if self.settings.groq_model != "llama-3.1-8b-instant":
-            models_to_try.append("llama-3.1-8b-instant")
+        for fallback_model in ("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"):
+            if fallback_model not in models_to_try:
+                models_to_try.append(fallback_model)
 
         last_exc: Exception | None = None
         try:

@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     # LLM Provider Configuration
     llm_provider: Literal["groq", "gemini"] = Field(default="groq")
     groq_api_key: str | None = Field(default=None)
-    groq_model: str = Field(default="llama-3.3-70b-versatile")
+    groq_model: str = Field(default="openai/gpt-oss-120b")
     gemini_api_key: str | None = Field(default=None)
     gemini_model: str = Field(default="gemini-2.0-flash")
 

@@ -1,6 +1,7 @@
 """FastAPI dependency providers for repositories and domain services."""
 
 from functools import lru_cache
+import threading
 
 from fastapi import Depends
 from sqlalchemy.orm import Session
@@ -17,10 +18,19 @@ from app.services.ingestion_service import IngestionService
 from app.services.search_service import SearchService
 
 
-@lru_cache(maxsize=1)
+_vector_repo_lock = threading.Lock()
+_vector_repo_instance: VectorRepository | None = None
+
+
 def get_vector_repository() -> VectorRepository:
-    """Return cached ChromaDB repository configured from Settings."""
-    return VectorRepository.from_settings(get_settings())
+    """Return thread-safe singleton ChromaDB repository configured from Settings."""
+    global _vector_repo_instance
+    if _vector_repo_instance is not None:
+        return _vector_repo_instance
+    with _vector_repo_lock:
+        if _vector_repo_instance is None:
+            _vector_repo_instance = VectorRepository.from_settings(get_settings())
+    return _vector_repo_instance
 
 
 @lru_cache(maxsize=1)

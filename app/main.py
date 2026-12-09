@@ -37,6 +37,7 @@ async def lifespan(_app: FastAPI):
     settings = get_settings()
     settings.ensure_data_dirs()
     init_db()
+    get_vector_repository()
 
     if settings.seed_on_startup:
         session = get_session_factory()()
