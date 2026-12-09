@@ -140,12 +140,21 @@ class ChatService:
             key=lambda c: _lexical_boost_score(retrieval_query, c),
             reverse=True,
         )
+        # Deduplicate identical chunks (e.g. if the same note was uploaded more than once)
+        seen_content: set[tuple[str, str, str]] = set()
+        deduped: list[RetrievedChunk] = []
+        for chunk in reranked:
+            sig = (chunk.title, chunk.section, chunk.text.strip()[:200])
+            if sig not in seen_content:
+                seen_content.add(sig)
+                deduped.append(chunk)
+
         # When scoped to a single note or holistic/counting query, retain all retrieved sections of top match
         if request.note_id_filter or _is_holistic_or_count_query(retrieval_query):
-            ordered_chunks = reranked[: max(self.top_k, 8)]
+            ordered_chunks = deduped[: max(self.top_k, 8)]
         else:
-            relevant = [c for c in reranked if _lexical_boost_score(retrieval_query, c) >= 0.14]
-            ordered_chunks = (relevant or reranked[:3])[: self.top_k]
+            relevant = [c for c in deduped if _lexical_boost_score(retrieval_query, c) >= 0.14]
+            ordered_chunks = (relevant or deduped[:3])[: self.top_k]
 
         notes_map = self.note_repo.get_notes_by_ids([c.note_id for c in ordered_chunks], user_id=user_id)
 

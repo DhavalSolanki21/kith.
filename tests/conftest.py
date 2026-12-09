@@ -85,7 +85,7 @@ class FakeLLMClient(LLMClient):
 @pytest.fixture(scope="session")
 def shared_embedding_service() -> EmbeddingService:
     """Load local all-MiniLM-L6-v2 once across the test session."""
-    return EmbeddingService("all-MiniLM-L6-v2")
+    return EmbeddingService("all-MiniLM-L6-v2", provider="local")
 
 
 @pytest.fixture()

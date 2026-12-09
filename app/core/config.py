@@ -32,7 +32,10 @@ class Settings(BaseSettings):
     supabase_jwt_secret: str | None = Field(default=None)
     dev_auth_bypass: bool = Field(default=False)
 
-    # ChromaDB Vector Store Configuration (persistent, http, or cloud)
+    # Vector Backend ("pgvector" or "chroma"; auto-selects pgvector for PostgreSQL, chroma for SQLite)
+    vector_backend: Literal["pgvector", "chroma"] | None = Field(default=None)
+
+    # ChromaDB Vector Store Configuration (local persistent or http)
     chroma_mode: Literal["persistent", "http", "cloud"] = Field(default="persistent")
     chroma_persist_dir: str = Field(default="./data/chroma")
     chroma_host: str = Field(default="localhost")
@@ -63,6 +66,13 @@ class Settings(BaseSettings):
     chunk_token_target: int = Field(default=400)
     chunk_token_overlap: int = Field(default=50)
     max_upload_bytes: int = Field(default=10 * 1024 * 1024)
+
+    @property
+    def resolved_vector_backend(self) -> Literal["pgvector", "chroma"]:
+        """Return configured vector backend, defaulting to pgvector for PostgreSQL."""
+        if self.vector_backend is not None:
+            return self.vector_backend
+        return "pgvector" if self.database_url.startswith("postgresql") else "chroma"
 
     @property
     def auth_enabled(self) -> bool:

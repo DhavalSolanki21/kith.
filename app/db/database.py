@@ -3,7 +3,7 @@
 from collections.abc import Generator
 from functools import lru_cache
 
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import get_settings
@@ -60,10 +60,13 @@ def get_session_factory() -> sessionmaker[Session]:
 
 
 def init_db(engine: Engine | None = None) -> None:
-    """Create all database tables if they do not exist."""
+    """Create all database tables (and pgvector extension on PostgreSQL)."""
     from app.models import domain  # noqa: F401 - register ORM models with Base.metadata
 
     target_engine = engine or get_engine()
+    if target_engine.url.drivername.startswith("postgresql"):
+        with target_engine.begin() as conn:
+            conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
     Base.metadata.create_all(bind=target_engine)
 
 

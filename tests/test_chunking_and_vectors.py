@@ -5,8 +5,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from app.core.config import Settings
 from app.db.database import create_engine_for_url
-from app.repositories.vector_repository import VectorRepository
+from app.repositories.vector_repository import PgVectorRepository, VectorRepository
 from app.services.ai.chunking_service import chunk_text
 from app.services.ai.embedding_service import EmbeddingService
 from app.services.text_extractor import extract_text_from_bytes
@@ -40,7 +41,7 @@ def test_chunking_respects_section_boundaries_and_overlap() -> None:
 
 
 def test_embeddings_and_chromadb_category_filtering(tmp_path: Path) -> None:
-    embedder = EmbeddingService("all-MiniLM-L6-v2")
+    embedder = EmbeddingService("all-MiniLM-L6-v2", provider="local")
     repo = VectorRepository(persist_directory=str(tmp_path / "chroma"), collection_name="test_kith")
 
     chunks_ai = chunk_text(
@@ -124,3 +125,15 @@ def test_database_engine_args_for_sqlite_vs_postgresql() -> None:
         _, kwargs = mock_create.call_args
         assert "connect_args" not in kwargs
         assert kwargs.get("pool_pre_ping") is True
+
+
+def test_resolved_vector_backend_auto_selects_pgvector_for_postgres() -> None:
+    pg_settings = Settings(database_url="postgresql+psycopg://user:pass@localhost:5432/postgres", vector_backend=None)
+    assert pg_settings.resolved_vector_backend == "pgvector"
+
+    sqlite_settings = Settings(database_url="sqlite:///./data/kith.db", vector_backend=None)
+    assert sqlite_settings.resolved_vector_backend == "chroma"
+
+    pg_repo = PgVectorRepository(session_factory=MagicMock())
+    assert pg_repo.mode == "pgvector"
+    assert pg_repo.collection_name == "note_chunks"

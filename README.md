@@ -1,88 +1,61 @@
 # kith.
 
-A personal AI Knowledge Management and Grounded Semantic RAG web application built with Python 3.12, FastAPI, SQLAlchemy, local `sentence-transformers` (`all-MiniLM-L6-v2`), configurable `chromadb` (local persistent or HTTP server), and Groq / Google Gemini inference.
+A multi-user personal AI Knowledge Management and Grounded Semantic RAG web application built with **FastAPI**, **Supabase (Auth + PostgreSQL + `pgvector`)**, **Groq / Google Gemini**, and a zero-build Warm Paper editorial interface.
+
+> **Live App**: `https://<your-render-service>.onrender.com` *(update with your Render URL after deployment)*
 
 ---
 
-## System Architecture
+## How It Works
 
-`kith.` separates the **Frontend** (`frontend/`) from the **3-Tier Python Backend** (`app/`):
+1. **Multi-User Auth & Isolation**: Users sign in via **Email/Password** or **Google OAuth** (Supabase Auth). FastAPI validates `ES256`/`RS256` (JWKS) and `HS256` JWTs and scopes all relational rows and vector queries by `user_id`.
+2. **Ingestion & Auto-Classification**: Upload `.md`, `.txt`, or `.pdf` files or author raw Markdown. Text is cleaned while preserving `#`, `§`, and section headings, then classified via structured Pydantic output (`NoteMetadataExtraction`) into consolidated per-user folders.
+3. **Chunking & Low-RAM Embeddings**: Notes are split into overlapping ~400-token section-aware chunks and embedded via `gemini-embedding-001` (`768` dims, `<150 MB` RAM) in production or `all-MiniLM-L6-v2` locally.
+4. **Vector Retrieval & Grounded RAG**: Queries run cosine similarity search in PostgreSQL `pgvector` (or local ChromaDB) with strict `user_id`, folder, or note filters. Multi-turn conversation history contextualizes follow-up questions, and responses include clickable `[1]`/`[2]` inline references.
+
+---
+
+## Project Structure
 
 ```text
-frontend/
-  ├── templates/index.html         # Single-screen minimalist workspace shell
-  └── static/
-      ├── css/styles.css           # Warm Paper palette, split/maximized chat, responsive rules
-      └── js/app.js                # Symmetric tree, ⌘K search, reader drawer, references, ingest
-
-app/ (3-Tier FastAPI Backend)
-  ├── core/
-  │   ├── config.py                # Pydantic BaseSettings (.env, DB, Chroma persistent/http/cloud)
-  │   └── prompts.py               # Centralized LLM system prompts (metadata & grounded RAG)
-  ├── db/
-  │   └── database.py              # SQLAlchemy engine (SQLite & PostgreSQL) & session lifecycle
-  ├── models/
-  │   ├── domain.py                # SQLAlchemy ORM models (Category, Note)
-  │   └── schemas.py               # Pydantic v2 schemas with UTC ISO timestamp serialization
-  ├── api/                         # Tier 1 — HTTP Routes & DI
-  │   ├── pages.py                 # GET /
-  │   ├── notes.py                 # /api/notes/{upload, create, tree, {id}, {id}/reindex}
-  │   ├── search.py                # GET /api/search (semantic cosine & keyword fallback)
-  │   └── chat.py                  # POST /api/chat (scoped grounded RAG)
-  ├── services/                    # Tier 2 — Business Logic & AI Orchestration
-  │   ├── ai/
-  │   │   ├── llm_client.py        # Groq / Gemini client with graceful offline fallback
-  │   │   ├── metadata_service.py  # NoteMetadataExtraction + category consolidation
-  │   │   ├── chunking_service.py  # ~400-token chunks, 50-token overlap, section-aware
-  │   │   └── embedding_service.py # local sentence-transformers/all-MiniLM-L6-v2
-  │   ├── ingestion_service.py     # extract -> classify -> chunk -> embed -> persist
-  │   ├── text_extractor.py        # .md, .txt, .pdf (pypdf) normalized extraction
-  │   ├── search_service.py        # Relevance-filtered ChromaDB & keyword search
-  │   ├── chat_service.py          # Scoped ChromaDB retrieval + [N] references
-  │   └── seed_service.py          # seeds seed_notes/ on first boot when DB is empty
-  └── repositories/                # Tier 3 — Persistence
-      ├── note_repository.py       # SQLite/PostgreSQL CRUD & category consolidation
-      └── vector_repository.py     # ChromaDB PersistentClient / HttpClient / CloudClient
+kith/
+├── app/
+│   ├── api/                 # FastAPI routes (auth, notes, search, chat, pages) + JWT deps
+│   ├── core/                # Pydantic BaseSettings (.env) & centralized prompts
+│   ├── db/                  # SQLAlchemy engine (PostgreSQL & SQLite) + pgvector init
+│   ├── models/              # ORM models (Category, Note, NoteChunk) & Pydantic schemas
+│   ├── repositories/        # NoteRepository & PgVectorRepository / VectorRepository
+│   └── services/            # Ingestion, search, chat, seeding, text extraction & ai/
+├── frontend/
+│   ├── templates/           # Single-screen Warm Paper workspace shell
+│   └── static/              # Modular CSS & vanilla JS (Supabase Auth, Tree, Reader, RAG)
+├── seed_notes/              # Optional starter Markdown notes
+├── tests/                   # Pytest unit, tenant-isolation, and API integration suite
+├── .github/workflows/ci.yml # GitHub Actions CI (pytest)
+├── render.yaml              # Render 512 MB free-tier deployment spec
+├── Dockerfile               # Containerized Uvicorn build
+├── requirements.txt         # Lightweight cloud dependencies
+└── requirements-local.txt   # Local dev dependencies (includes sentence-transformers)
 ```
 
 ---
 
-## Quick Start (Local)
+## Setup & Deployment
 
-### 1. Install Dependencies
+### Option A: Local Development (SQLite + Local Embeddings)
 ```bash
-python -m pip install -r requirements.txt
-```
-
-### 2. Configure `.env`
-```bash
+python -m pip install -r requirements-local.txt
 cp .env.example .env
-```
-Key configuration variables:
-- `LLM_PROVIDER`: `groq` or `gemini`
-- `GROQ_API_KEY` / `GROQ_MODEL`: defaults to `llama-3.3-70b-versatile`
-- `GEMINI_API_KEY` / `GEMINI_MODEL`: defaults to `gemini-2.0-flash`
-- `DATABASE_URL`: SQLite (`sqlite:///./data/kith.db`) or PostgreSQL (`postgresql+psycopg://...`)
-- `CHROMA_MODE`: `persistent` (embedded local `./data/chroma`), `http` (standalone Chroma server), or `cloud` (`chromadb.CloudClient` via `CHROMA_API_KEY`, `CHROMA_TENANT`, `CHROMA_DATABASE`)
-- `CHROMA_HOST` / `CHROMA_PORT` / `CHROMA_COLLECTION` / `CHROMA_DISTANCE_METRIC`
-- `EMBEDDING_MODEL`: defaults to `all-MiniLM-L6-v2`
-- `SEED_ON_STARTUP`: `true`
-
-### 3. Run
-```bash
+# Set DEV_AUTH_BYPASS=true, DATABASE_URL=sqlite:///./data/kith.db,
+# VECTOR_BACKEND=chroma, EMBEDDING_PROVIDER=local, and your GROQ_API_KEY
 uvicorn app.main:app --reload
 ```
-Open `http://127.0.0.1:8000` and verify connections at `http://127.0.0.1:8000/api/health`.
+Open `http://127.0.0.1:8000` (health check at `/api/health`).
 
----
-
-## Docker & ChromaDB Server Mode
-
-To run `kith.` backed by a standalone ChromaDB container:
-```bash
-docker compose up --build
-```
-This starts `chromadb` (`8001 -> 8000`) and `kith` (`8000`) with persistent named volumes (`chroma_data`, `app_data`) and `CHROMA_MODE=http`.
+### Option B: Live Cloud Deployment (Supabase + Render Free Tier)
+1. **Supabase**: Create a project, enable **Email** and **Google** providers under *Authentication → Providers*, and copy `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET`, and `DATABASE_URL` (`postgresql+psycopg://...`).
+2. **Render**: Connect this GitHub repository (Render reads `render.yaml` automatically), add your secret env vars (`DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_JWT_SECRET`, `GROQ_API_KEY`, `GEMINI_API_KEY`), and deploy.
+3. Add your Render URL to Supabase *Authentication → URL Configuration → Redirect URLs*.
 
 ---
 
@@ -91,14 +64,3 @@ This starts `chromadb` (`8001 -> 8000`) and `kith` (`8000`) with persistent name
 ```bash
 python -m pytest -v
 ```
-
----
-
-## Production & Scalability Checklist (Making It Live)
-To take `kith.` from a single-user local workspace to a multi-user production deployment:
-1. **Relational Database**: Swap `DATABASE_URL` from SQLite to PostgreSQL (`postgresql+psycopg://...`) with Alembic migrations and `tenant_id`/`user_id` scoping.
-2. **Authentication & Authorization**: Add JWT / OAuth2 or reverse-proxy SSO (`user_id` isolation on both SQLite/Postgres queries and ChromaDB `where` metadata filters).
-3. **Async Background Ingestion**: Offload large PDF parsing and embedding batches to a task queue (Celery / Dramatiq / ARQ + Redis) instead of blocking HTTP upload requests.
-4. **Vector Scale & Reranking**: Run ChromaDB in `http` server mode (or Qdrant/pgvector) behind persistent SSD storage, and optionally add a cross-encoder reranker (`ms-marco-MiniLM`) before LLM synthesis.
-5. **Security & Rate Limiting**: Enforce per-IP/user rate limits (`slowapi` + Redis), upload MIME magic-byte inspection, reverse-proxy TLS (Caddy/Nginx/Cloudflare), and strict `CORS_ORIGINS`.
-6. **Observability & CI/CD**: Add structured JSON logging, OpenTelemetry traces, `/api/health` readiness probes, and GitHub Actions running `ruff` + `pytest` on every PR.

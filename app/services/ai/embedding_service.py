@@ -59,11 +59,13 @@ class EmbeddingService:
                 "EMBEDDING_PROVIDER=api requires GEMINI_API_KEY to be set."
             )
         from google import genai
+        from google.genai import types
 
         client = genai.Client(api_key=self.settings.gemini_api_key)
         response = client.models.embed_content(
             model=self.model_name,
             contents=texts,
+            config=types.EmbedContentConfig(output_dimensionality=768),
         )
         embeddings = getattr(response, "embeddings", None) or []
         return [_l2_normalize(list(item.values)) for item in embeddings]

@@ -7,7 +7,11 @@ import chromadb
 from chromadb.api import ClientAPI
 from chromadb.config import Settings as ChromaSettings
 
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.orm import Session, sessionmaker
+
 from app.core.config import Settings, get_settings
+from app.models.domain import NoteChunk
 from app.services.ai.chunking_service import TextChunk
 
 
@@ -218,4 +222,111 @@ class VectorRepository:
             )
 
         results.sort(key=lambda item: item.similarity, reverse=True)
+        return results
+
+
+class PgVectorRepository:
+    """PostgreSQL pgvector repository implementing the same interface as VectorRepository."""
+
+    mode = "pgvector"
+    collection_name = "note_chunks"
+    distance_metric = "cosine"
+
+    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+        self.session_factory = session_factory
+
+    def ping(self) -> bool:
+        """Verify PostgreSQL + pgvector connectivity."""
+        try:
+            with self.session_factory() as session:
+                session.execute(text("SELECT 1"))
+            return True
+        except Exception:
+            return False
+
+    def upsert_note_chunks(
+        self,
+        *,
+        note_id: str,
+        user_id: str,
+        category: str,
+        title: str,
+        chunks: list[TextChunk],
+        embeddings: list[list[float]],
+    ) -> int:
+        """Replace all stored vectors for note_id with fresh user-scoped chunk embeddings."""
+        self.delete_note_chunks(note_id, user_id=user_id)
+        if not chunks:
+            return 0
+
+        with self.session_factory() as session:
+            rows = [
+                NoteChunk(
+                    id=f"{note_id}::chunk::{chunk.chunk_index}",
+                    note_id=note_id,
+                    user_id=user_id,
+                    category=category,
+                    note_title=title,
+                    section=chunk.section,
+                    chunk_index=chunk.chunk_index,
+                    content=chunk.text,
+                    embedding=embedding,
+                )
+                for chunk, embedding in zip(chunks, embeddings)
+            ]
+            session.add_all(rows)
+            session.commit()
+        return len(chunks)
+
+    def delete_note_chunks(self, note_id: str, *, user_id: str | None = None) -> None:
+        """Delete all vector chunks belonging to note_id (and user_id when provided)."""
+        with self.session_factory() as session:
+            stmt = delete(NoteChunk).where(NoteChunk.note_id == note_id)
+            if user_id:
+                stmt = stmt.where(NoteChunk.user_id == user_id)
+            session.execute(stmt)
+            session.commit()
+
+    def count_chunks(self) -> int:
+        """Return total vector chunk count in note_chunks."""
+        with self.session_factory() as session:
+            return int(session.scalar(select(func.count(NoteChunk.id))) or 0)
+
+    def query_similar(
+        self,
+        query_embedding: list[float],
+        *,
+        user_id: str,
+        top_k: int = 5,
+        category_filter: str | None = None,
+        note_id_filter: str | None = None,
+    ) -> list[RetrievedChunk]:
+        """Query top-k similar chunks using pgvector cosine distance (<=>)."""
+        distance_expr = NoteChunk.embedding.cosine_distance(query_embedding).label("distance")
+        stmt = select(NoteChunk, distance_expr).where(NoteChunk.user_id == user_id)
+        if note_id_filter:
+            stmt = stmt.where(NoteChunk.note_id == note_id_filter)
+        if category_filter:
+            stmt = stmt.where(NoteChunk.category == category_filter)
+
+        stmt = stmt.order_by(distance_expr.asc()).limit(max(1, top_k))
+        with self.session_factory() as session:
+            rows = session.execute(stmt).all()
+
+        results: list[RetrievedChunk] = []
+        for chunk_row, dist in rows:
+            similarity = round(max(0.0, min(1.0, 1.0 - float(dist))), 4)
+            results.append(
+                RetrievedChunk(
+                    chunk_id=chunk_row.id,
+                    note_id=chunk_row.note_id,
+                    user_id=chunk_row.user_id,
+                    category=chunk_row.category,
+                    title=chunk_row.note_title,
+                    section=chunk_row.section,
+                    chunk_index=chunk_row.chunk_index,
+                    text=chunk_row.content,
+                    similarity=similarity,
+                )
+            )
         return results

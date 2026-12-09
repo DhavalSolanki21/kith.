@@ -8,10 +8,10 @@ import jwt
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
-from app.db.database import get_db
+from app.db.database import get_db, get_session_factory
 from app.models.schemas import CurrentUser
 from app.repositories.note_repository import NoteRepository
-from app.repositories.vector_repository import VectorRepository
+from app.repositories.vector_repository import PgVectorRepository, VectorRepository
 from app.services.ai.embedding_service import EmbeddingService
 from app.services.ai.llm_client import LLMClient
 from app.services.ai.metadata_service import MetadataService
@@ -20,7 +20,7 @@ from app.services.ingestion_service import IngestionService
 from app.services.search_service import SearchService
 
 _vector_repo_lock = threading.Lock()
-_vector_repo_instance: VectorRepository | None = None
+_vector_repo_instance: VectorRepository | PgVectorRepository | None = None
 
 _embedding_lock = threading.Lock()
 _embedding_instance: EmbeddingService | None = None
@@ -28,15 +28,33 @@ _embedding_instance: EmbeddingService | None = None
 _llm_lock = threading.Lock()
 _llm_instance: LLMClient | None = None
 
+_jwks_lock = threading.Lock()
+_jwks_client: jwt.PyJWKClient | None = None
 
-def get_vector_repository() -> VectorRepository:
-    """Return thread-safe singleton ChromaDB repository configured from Settings."""
+
+def _get_jwks_client(supabase_url: str) -> jwt.PyJWKClient:
+    global _jwks_client
+    if _jwks_client is not None:
+        return _jwks_client
+    with _jwks_lock:
+        if _jwks_client is None:
+            jwks_url = f"{supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
+            _jwks_client = jwt.PyJWKClient(jwks_url, cache_keys=True)
+    return _jwks_client
+
+
+def get_vector_repository() -> VectorRepository | PgVectorRepository:
+    """Return thread-safe singleton vector repository (pgvector or ChromaDB)."""
     global _vector_repo_instance
     if _vector_repo_instance is not None:
         return _vector_repo_instance
     with _vector_repo_lock:
         if _vector_repo_instance is None:
-            _vector_repo_instance = VectorRepository.from_settings(get_settings())
+            settings = get_settings()
+            if settings.resolved_vector_backend == "pgvector":
+                _vector_repo_instance = PgVectorRepository(session_factory=get_session_factory())
+            else:
+                _vector_repo_instance = VectorRepository.from_settings(settings)
     return _vector_repo_instance
 
 
@@ -88,12 +106,36 @@ def get_current_user(
             detail="Empty Bearer token.",
         )
 
-    if settings.supabase_jwt_secret:
+    try:
+        alg = (jwt.get_unverified_header(token).get("alg") or "HS256").upper()
+    except jwt.PyJWTError:
+        alg = "HS256"
+
+    if alg == "HS256" and settings.supabase_jwt_secret:
         try:
             payload = jwt.decode(
                 token,
                 settings.supabase_jwt_secret,
                 algorithms=["HS256"],
+                audience="authenticated",
+            )
+            sub = str(payload.get("sub", "")).strip()
+            if not sub:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token subject.")
+            return CurrentUser(id=sub, email=payload.get("email"))
+        except jwt.PyJWTError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Invalid or expired token: {exc}",
+            ) from exc
+
+    if alg in {"ES256", "RS256"} and settings.supabase_url:
+        try:
+            signing_key = _get_jwks_client(settings.supabase_url).get_signing_key_from_jwt(token)
+            payload = jwt.decode(
+                token,
+                signing_key.key,
+                algorithms=[alg],
                 audience="authenticated",
             )
             sub = str(payload.get("sub", "")).strip()

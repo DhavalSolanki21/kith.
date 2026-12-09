@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 import uuid
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -83,3 +84,34 @@ class Note(Base):
     )
 
     category_rel: Mapped[Category] = relationship("Category", back_populates="notes")
+    chunks: Mapped[list["NoteChunk"]] = relationship(
+        "NoteChunk",
+        back_populates="note_rel",
+        cascade="all, delete-orphan",
+    )
+
+
+class NoteChunk(Base):
+    """Vector-indexed note chunk stored in PostgreSQL pgvector."""
+
+    __tablename__ = "note_chunks"
+
+    id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    note_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("notes.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    user_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    category: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
+    note_title: Mapped[str] = mapped_column(String(255), nullable=False)
+    section: Mapped[str] = mapped_column(String(128), nullable=False, default="Overview")
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(
+        Vector(768).with_variant(Text(), "sqlite"),
+        nullable=False,
+    )
+
+    note_rel: Mapped[Note] = relationship("Note", back_populates="chunks")

@@ -104,6 +104,7 @@ def create_app() -> FastAPI:
 
         chroma_ok = vector_repo.ping()
         overall_ok = db_ok and chroma_ok
+        chunks_count = vector_repo.count_chunks() if chroma_ok else 0
 
         return {
             "status": "ok" if overall_ok else "degraded",
@@ -111,19 +112,26 @@ def create_app() -> FastAPI:
             "environment": settings.app_env,
             "auth_enabled": settings.auth_enabled,
             "database": "ok" if db_ok else "error",
+            "vector_backend": {
+                "backend": settings.resolved_vector_backend,
+                "status": "ok" if chroma_ok else "error",
+                "collection": vector_repo.collection_name,
+                "metric": vector_repo.distance_metric,
+                "chunks": chunks_count,
+            },
             "chromadb": {
                 "status": "ok" if chroma_ok else "error",
                 "mode": vector_repo.mode,
                 "collection": vector_repo.collection_name,
                 "metric": vector_repo.distance_metric,
-                "chunks": vector_repo.count_chunks() if chroma_ok else 0,
+                "chunks": chunks_count,
             },
             "embedding": {
                 "provider": emb.provider,
                 "model": emb.model_name,
             },
             "indexed_notes": note_repo.count_notes() if db_ok else 0,
-            "indexed_chunks": vector_repo.count_chunks() if chroma_ok else 0,
+            "indexed_chunks": chunks_count,
             "llm_provider": settings.llm_provider,
             "llm_configured": llm.is_configured(),
         }
