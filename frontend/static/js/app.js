@@ -17,9 +17,28 @@ const state = {
   isChatMaximized: false,
   isSearching: false,
   isChatting: false,
+  authEnabled: false,
+  authMode: "signin",
+  accessToken: null,
+  userEmail: null,
+  supabaseClient: null,
 };
 
 const els = {
+  authView: document.getElementById("auth-view"),
+  appShell: document.getElementById("app-shell"),
+  googleAuthBtn: document.getElementById("google-auth-btn"),
+  authTabSignin: document.getElementById("auth-tab-signin"),
+  authTabSignup: document.getElementById("auth-tab-signup"),
+  authForm: document.getElementById("auth-form"),
+  authEmailInput: document.getElementById("auth-email-input"),
+  authPasswordInput: document.getElementById("auth-password-input"),
+  authSubmitBtn: document.getElementById("auth-submit-btn"),
+  authFeedback: document.getElementById("auth-feedback"),
+  userAccountBar: document.getElementById("user-account-bar"),
+  userEmailBadge: document.getElementById("user-email-badge"),
+  signOutBtn: document.getElementById("sign-out-btn"),
+  seedSamplesBtn: document.getElementById("seed-samples-btn"),
   tabLibrary: document.getElementById("tab-library"),
   tabIngest: document.getElementById("tab-ingest"),
   viewLibrary: document.getElementById("view-library"),
@@ -249,8 +268,16 @@ function setChatMaximized(maximized) {
   els.chatMaxIcon.innerHTML = state.isChatMaximized ? ICONS.minimize : ICONS.maximize;
 }
 
+function apiFetch(url, options = {}) {
+  const headers = new Headers(options.headers || {});
+  if (state.accessToken) {
+    headers.set("Authorization", `Bearer ${state.accessToken}`);
+  }
+  return fetch(url, { ...options, headers });
+}
+
 async function fetchTree() {
-  const res = await fetch(`/api/notes/tree?sort=${encodeURIComponent(state.sort)}`);
+  const res = await apiFetch(`/api/notes/tree?sort=${encodeURIComponent(state.sort)}`);
   if (!res.ok) throw new Error("Failed to load notes tree.");
   const data = await res.json();
   state.tree = data;
@@ -488,7 +515,7 @@ function updateMetadataStrip(note) {
 
 async function openNoteDrawer(noteId) {
   selectNote(noteId, true);
-  const res = await fetch(`/api/notes/${encodeURIComponent(noteId)}`);
+  const res = await apiFetch(`/api/notes/${encodeURIComponent(noteId)}`);
   if (!res.ok) return;
   const note = await res.json();
   state.drawerNoteId = note.id;
@@ -540,7 +567,7 @@ async function runSearch(query) {
       mode: state.searchMode,
       limit: "20",
     });
-    const res = await fetch(`/api/search?${params.toString()}`);
+    const res = await apiFetch(`/api/search?${params.toString()}`);
     if (!res.ok) throw new Error("Search failed");
     const data = await res.json();
     state.searchResults = data.results;
@@ -667,7 +694,7 @@ async function submitChat(queryText) {
 
   try {
     const scope = parseChatScope();
-    const res = await fetch("/api/chat", {
+    const res = await apiFetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -761,7 +788,7 @@ async function handleFileUpload(file) {
   formData.append("file", file);
 
   try {
-    const res = await fetch("/api/notes/upload", { method: "POST", body: formData });
+    const res = await apiFetch("/api/notes/upload", { method: "POST", body: formData });
     clearTimeout(timerClassify);
     clearTimeout(timerEmbed);
     if (!res.ok) {
@@ -926,7 +953,7 @@ function bindEvents() {
     const timerEmbed = setTimeout(() => setPipelineStage("embed"), 350);
 
     try {
-      const res = await fetch("/api/notes/create", {
+      const res = await apiFetch("/api/notes/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title, content, category }),
@@ -971,7 +998,7 @@ function bindEvents() {
     els.drawerReindexBtn.disabled = true;
     els.drawerReindexBtn.textContent = "Re-indexing...";
     try {
-      const res = await fetch(`/api/notes/${encodeURIComponent(state.drawerNoteId)}/reindex`, {
+      const res = await apiFetch(`/api/notes/${encodeURIComponent(state.drawerNoteId)}/reindex`, {
         method: "POST",
       });
       if (res.ok) {
@@ -993,7 +1020,7 @@ function bindEvents() {
   els.drawerDeleteYes.addEventListener("click", async () => {
     if (!state.drawerNoteId) return;
     const targetId = state.drawerNoteId;
-    const res = await fetch(`/api/notes/${encodeURIComponent(targetId)}`, { method: "DELETE" });
+    const res = await apiFetch(`/api/notes/${encodeURIComponent(targetId)}`, { method: "DELETE" });
     if (res.ok) {
       closeNoteDrawer();
       if (state.selectedNoteId === targetId) state.selectedNoteId = null;
@@ -1003,10 +1030,136 @@ function bindEvents() {
   });
 }
 
+function setAuthMode(mode) {
+  state.authMode = mode;
+  const isSignin = mode === "signin";
+  els.authTabSignin.classList.toggle("is-active", isSignin);
+  els.authTabSignup.classList.toggle("is-active", !isSignin);
+  els.authTabSignin.setAttribute("aria-selected", String(isSignin));
+  els.authTabSignup.setAttribute("aria-selected", String(!isSignin));
+  els.authSubmitBtn.textContent = isSignin ? "Sign in" : "Create account";
+  els.authFeedback.classList.add("hidden");
+}
+
+function showWorkspaceForSession(session) {
+  state.accessToken = session?.access_token || null;
+  state.userEmail = session?.user?.email || null;
+  els.authView.classList.add("hidden");
+  els.appShell.classList.remove("hidden");
+  if (state.authEnabled && state.userEmail) {
+    els.userEmailBadge.textContent = state.userEmail;
+    els.userAccountBar.classList.remove("hidden");
+  } else {
+    els.userAccountBar.classList.add("hidden");
+  }
+}
+
+function showAuthView() {
+  state.accessToken = null;
+  state.userEmail = null;
+  els.appShell.classList.add("hidden");
+  els.authView.classList.remove("hidden");
+}
+
+function bindAuthEvents() {
+  els.authTabSignin.addEventListener("click", () => setAuthMode("signin"));
+  els.authTabSignup.addEventListener("click", () => setAuthMode("signup"));
+
+  els.googleAuthBtn.addEventListener("click", async () => {
+    if (!state.supabaseClient) return;
+    els.authFeedback.classList.add("hidden");
+    const { error } = await state.supabaseClient.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: window.location.origin },
+    });
+    if (error) showFeedback(els.authFeedback, error.message, true);
+  });
+
+  els.authForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.supabaseClient) return;
+    els.authFeedback.classList.add("hidden");
+    const email = els.authEmailInput.value.trim();
+    const password = els.authPasswordInput.value;
+    if (!email || !password) return;
+
+    els.authSubmitBtn.disabled = true;
+    try {
+      const fn =
+        state.authMode === "signin"
+          ? state.supabaseClient.auth.signInWithPassword({ email, password })
+          : state.supabaseClient.auth.signUp({ email, password });
+      const { data, error } = await fn;
+      if (error) {
+        showFeedback(els.authFeedback, error.message, true);
+        return;
+      }
+      if (state.authMode === "signup" && !data.session) {
+        showFeedback(els.authFeedback, "Account created. Check your email to confirm, then sign in.", false);
+        setAuthMode("signin");
+        return;
+      }
+      if (data.session) {
+        showWorkspaceForSession(data.session);
+        await fetchTree();
+      }
+    } finally {
+      els.authSubmitBtn.disabled = false;
+    }
+  });
+
+  els.signOutBtn.addEventListener("click", async () => {
+    if (state.supabaseClient) {
+      await state.supabaseClient.auth.signOut();
+    }
+    state.chatHistory = [];
+    showAuthView();
+  });
+
+  if (els.seedSamplesBtn) {
+    els.seedSamplesBtn.addEventListener("click", async () => {
+      els.seedSamplesBtn.disabled = true;
+      els.seedSamplesBtn.textContent = "Loading...";
+      try {
+        const res = await apiFetch("/api/notes/seed-samples", { method: "POST" });
+        if (res.ok) await fetchTree();
+      } finally {
+        els.seedSamplesBtn.disabled = false;
+        els.seedSamplesBtn.textContent = "Load sample notes";
+      }
+    });
+  }
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   bindEvents();
+  bindAuthEvents();
   try {
-    await fetchTree();
+    const cfgRes = await fetch("/api/auth/config");
+    const cfg = cfgRes.ok ? await cfgRes.json() : { auth_enabled: false };
+    state.authEnabled = Boolean(cfg.auth_enabled);
+
+    if (state.authEnabled && window.supabase && cfg.supabase_url && cfg.supabase_anon_key) {
+      state.supabaseClient = window.supabase.createClient(cfg.supabase_url, cfg.supabase_anon_key);
+      const { data } = await state.supabaseClient.auth.getSession();
+      state.supabaseClient.auth.onAuthStateChange(async (event, session) => {
+        if (event === "SIGNED_IN" && session) {
+          showWorkspaceForSession(session);
+          await fetchTree();
+        } else if (event === "SIGNED_OUT") {
+          showAuthView();
+        }
+      });
+      if (data?.session) {
+        showWorkspaceForSession(data.session);
+        await fetchTree();
+      } else {
+        showAuthView();
+      }
+    } else {
+      showWorkspaceForSession(null);
+      await fetchTree();
+    }
   } catch (err) {
     console.error("Failed to initialize kith. workspace:", err);
   }

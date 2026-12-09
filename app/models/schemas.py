@@ -27,6 +27,21 @@ UTCDatetime = Annotated[
 ]
 
 
+class CurrentUser(BaseModel):
+    """Authenticated user identity extracted from Supabase JWT or dev bypass."""
+
+    id: str
+    email: str | None = None
+
+
+class AuthConfigResponse(BaseModel):
+    """Public Supabase client configuration exposed to the frontend."""
+
+    supabase_url: str | None = None
+    supabase_anon_key: str | None = None
+    auth_enabled: bool = False
+
+
 class NoteMetadataExtraction(BaseModel):
     """Strict schema validated against LLM structured metadata extraction outputs."""
 

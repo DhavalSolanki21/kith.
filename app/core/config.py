@@ -26,6 +26,12 @@ class Settings(BaseSettings):
     # Relational Database (SQLite or PostgreSQL URL)
     database_url: str = Field(default="sqlite:///./data/kith.db")
 
+    # Supabase Authentication
+    supabase_url: str | None = Field(default=None)
+    supabase_anon_key: str | None = Field(default=None)
+    supabase_jwt_secret: str | None = Field(default=None)
+    dev_auth_bypass: bool = Field(default=False)
+
     # ChromaDB Vector Store Configuration (persistent, http, or cloud)
     chroma_mode: Literal["persistent", "http", "cloud"] = Field(default="persistent")
     chroma_persist_dir: str = Field(default="./data/chroma")
@@ -39,8 +45,10 @@ class Settings(BaseSettings):
     chroma_distance_metric: Literal["cosine", "l2", "ip"] = Field(default="cosine")
     chroma_anonymized_telemetry: bool = Field(default=False)
 
-    # Local Embedding Model
+    # Embedding Provider ("api" for low-RAM Gemini API, "local" for SentenceTransformer)
+    embedding_provider: Literal["api", "local"] = Field(default="local")
     embedding_model: str = Field(default="all-MiniLM-L6-v2")
+    gemini_embedding_model: str = Field(default="gemini-embedding-001")
 
     # LLM Provider Configuration
     llm_provider: Literal["groq", "gemini"] = Field(default="groq")
@@ -50,11 +58,20 @@ class Settings(BaseSettings):
     gemini_model: str = Field(default="gemini-2.0-flash")
 
     # Ingestion & Seeding
-    seed_on_startup: bool = Field(default=True)
+    seed_on_startup: bool = Field(default=False)
     seed_dir: str = Field(default="./seed_notes")
     chunk_token_target: int = Field(default=400)
     chunk_token_overlap: int = Field(default=50)
     max_upload_bytes: int = Field(default=10 * 1024 * 1024)
+
+    @property
+    def auth_enabled(self) -> bool:
+        """Return True when Supabase Auth is configured and dev bypass is disabled."""
+        return bool(
+            not self.dev_auth_bypass
+            and self.supabase_url
+            and self.supabase_anon_key
+        )
 
     def ensure_data_dirs(self) -> None:
         """Ensure local persistence directories exist for SQLite and persistent ChromaDB."""

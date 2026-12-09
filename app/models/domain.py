@@ -1,9 +1,9 @@
-"""SQLAlchemy ORM domain models for symmetric categories and knowledge notes."""
+"""SQLAlchemy ORM domain models for multi-user categories and knowledge notes."""
 
 from datetime import datetime, timezone
 import uuid
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.database import Base
@@ -27,13 +27,18 @@ def generate_uuid() -> str:
 
 
 class Category(Base):
-    """Folder/category grouping notes symmetrically in the knowledge tree."""
+    """Per-user folder/category grouping notes symmetrically in the knowledge tree."""
 
     __tablename__ = "categories"
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_category_user_name"),
+        UniqueConstraint("user_id", "normalized_name", name="uq_category_user_norm"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
-    name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
-    normalized_name: Mapped[str] = mapped_column(String(120), unique=True, index=True, nullable=False)
+    user_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    normalized_name: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     notes: Mapped[list["Note"]] = relationship(
@@ -44,11 +49,12 @@ class Category(Base):
 
 
 class Note(Base):
-    """Persisted note record with LLM-extracted metadata and indexing status."""
+    """Persisted per-user note record with LLM-extracted metadata and indexing status."""
 
     __tablename__ = "notes"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    user_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     file_type: Mapped[str] = mapped_column(String(16), nullable=False, default="md")

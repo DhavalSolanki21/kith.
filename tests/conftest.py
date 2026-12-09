@@ -13,7 +13,7 @@ from app.api.deps import (
     get_llm_client,
     get_vector_repository,
 )
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.db.database import Base, create_engine_for_url, get_db
 from app.main import create_app
 from app.repositories.vector_repository import VectorRepository
@@ -98,8 +98,11 @@ def api_client(
     db_path = tmp_path / "kith_test.db"
     chroma_path = tmp_path / "chroma_test"
     monkeypatch.setenv("SEED_ON_STARTUP", "false")
+    monkeypatch.setenv("DEV_AUTH_BYPASS", "true")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "local")
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_path}")
     monkeypatch.setenv("CHROMA_PERSIST_DIR", str(chroma_path))
+    get_settings.cache_clear()
 
     engine = create_engine_for_url(f"sqlite:///{db_path}")
     Base.metadata.create_all(bind=engine)
@@ -134,4 +137,5 @@ def api_client(
         yield client
 
     app.dependency_overrides.clear()
+    get_settings.cache_clear()
     engine.dispose()

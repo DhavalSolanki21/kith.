@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from app.api import chat, notes, pages, search
+from app.api import auth, chat, notes, pages, search
 from app.api.deps import (
     get_embedding_service,
     get_llm_client,
@@ -33,17 +33,17 @@ STATIC_DIR.mkdir(parents=True, exist_ok=True)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Initialize SQLite tables, ensure directories, and seed starter notes if empty."""
+    """Initialize relational tables, pre-warm ChromaDB, and optionally seed dev user."""
     settings = get_settings()
     settings.ensure_data_dirs()
     init_db()
     get_vector_repository()
 
-    if settings.seed_on_startup:
+    if settings.seed_on_startup and settings.dev_auth_bypass:
         session = get_session_factory()()
         try:
             note_repo = NoteRepository(session)
-            if note_repo.count_notes() == 0:
+            if note_repo.count_notes(user_id="dev-local-user") == 0:
                 ingestion = IngestionService(
                     note_repo=note_repo,
                     vector_repo=get_vector_repository(),
@@ -55,6 +55,7 @@ async def lifespan(_app: FastAPI):
                     ingestion_service=ingestion,
                     note_repo=note_repo,
                     seed_dir=settings.seed_dir,
+                    user_id="dev-local-user",
                 )
         finally:
             session.close()
@@ -67,8 +68,8 @@ def create_app() -> FastAPI:
     settings = get_settings()
     application = FastAPI(
         title=settings.app_name,
-        description="Personal AI Knowledge Management and Grounded Semantic RAG workspace.",
-        version="1.0.0",
+        description="Multi-user AI Knowledge Management and Grounded Semantic RAG workspace.",
+        version="2.0.0",
         lifespan=lifespan,
     )
 
@@ -83,6 +84,7 @@ def create_app() -> FastAPI:
     application.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
     application.include_router(pages.router)
+    application.include_router(auth.router)
     application.include_router(notes.router)
     application.include_router(search.router)
     application.include_router(chat.router)
@@ -93,6 +95,7 @@ def create_app() -> FastAPI:
         vector_repo: VectorRepository = Depends(get_vector_repository),
     ) -> dict[str, Any]:
         llm = get_llm_client()
+        emb = get_embedding_service()
         db_ok = True
         try:
             note_repo.db.execute(text("SELECT 1"))
@@ -106,6 +109,7 @@ def create_app() -> FastAPI:
             "status": "ok" if overall_ok else "degraded",
             "app": settings.app_name,
             "environment": settings.app_env,
+            "auth_enabled": settings.auth_enabled,
             "database": "ok" if db_ok else "error",
             "chromadb": {
                 "status": "ok" if chroma_ok else "error",
@@ -113,6 +117,10 @@ def create_app() -> FastAPI:
                 "collection": vector_repo.collection_name,
                 "metric": vector_repo.distance_metric,
                 "chunks": vector_repo.count_chunks() if chroma_ok else 0,
+            },
+            "embedding": {
+                "provider": emb.provider,
+                "model": emb.model_name,
             },
             "indexed_notes": note_repo.count_notes() if db_ok else 0,
             "indexed_chunks": vector_repo.count_chunks() if chroma_ok else 0,

@@ -56,6 +56,7 @@ class SearchService:
         self,
         query: str,
         *,
+        user_id: str,
         mode: Literal["semantic", "keyword"] = "semantic",
         limit: int = 10,
     ) -> SearchResponse:
@@ -64,13 +65,14 @@ class SearchService:
             return SearchResponse(query="", mode=mode, total=0, results=[])
 
         if mode == "keyword":
-            return self._keyword_search(clean_query, limit=limit)
-        return self._semantic_search(clean_query, limit=limit)
+            return self._keyword_search(clean_query, user_id=user_id, limit=limit)
+        return self._semantic_search(clean_query, user_id=user_id, limit=limit)
 
-    def _semantic_search(self, query: str, *, limit: int) -> SearchResponse:
+    def _semantic_search(self, query: str, *, user_id: str, limit: int) -> SearchResponse:
         query_embedding = self.embedding_service.embed_query(query)
         raw_hits = self.vector_repo.query_similar(
             query_embedding,
+            user_id=user_id,
             top_k=max(limit * 4, 24),
         )
 
@@ -92,7 +94,7 @@ class SearchService:
         else:
             ordered_hits = [h for h in sorted_hits if h.similarity >= 0.12][:2]
 
-        notes_map = self.note_repo.get_notes_by_ids([h.note_id for h in ordered_hits])
+        notes_map = self.note_repo.get_notes_by_ids([h.note_id for h in ordered_hits], user_id=user_id)
         results: list[SearchResultItem] = []
         for hit in ordered_hits:
             note = notes_map.get(hit.note_id)
@@ -114,8 +116,8 @@ class SearchService:
             results=results,
         )
 
-    def _keyword_search(self, query: str, *, limit: int) -> SearchResponse:
-        notes = self.note_repo.search_notes_keyword(query, limit=limit)
+    def _keyword_search(self, query: str, *, user_id: str, limit: int) -> SearchResponse:
+        notes = self.note_repo.search_notes_keyword(query, user_id=user_id, limit=limit)
         results = [
             SearchResultItem(
                 note=note_to_summary(note),

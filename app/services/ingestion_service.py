@@ -81,10 +81,11 @@ class IngestionService:
         self.metadata_service = metadata_service
         self.settings = settings or get_settings()
 
-    def ingest_file(self, *, filename: str, data: bytes) -> NoteDetailResponse:
+    def ingest_file(self, *, user_id: str, filename: str, data: bytes) -> NoteDetailResponse:
         """Extract, classify, chunk, embed, and store an uploaded .md, .txt, or .pdf note."""
         extracted = extract_text_from_bytes(filename=filename, data=data)
         return self._persist_and_index(
+            user_id=user_id,
             title=extracted.title,
             filename=filename.strip() or f"{extracted.title}.{extracted.file_type}",
             file_type=extracted.file_type,
@@ -95,6 +96,7 @@ class IngestionService:
     def create_note(
         self,
         *,
+        user_id: str,
         title: str,
         content: str,
         category: str | None = None,
@@ -103,6 +105,7 @@ class IngestionService:
         clean_title = title.strip()
         filename = _safe_md_filename(clean_title)
         return self._persist_and_index(
+            user_id=user_id,
             title=clean_title,
             filename=filename,
             file_type="md",
@@ -113,13 +116,14 @@ class IngestionService:
     def _persist_and_index(
         self,
         *,
+        user_id: str,
         title: str,
         filename: str,
         file_type: str,
         content: str,
         preferred_category: str | None,
     ) -> NoteDetailResponse:
-        existing_categories = [c.name for c in self.note_repo.list_categories()]
+        existing_categories = [c.name for c in self.note_repo.list_categories(user_id=user_id)]
         metadata = self.metadata_service.extract_metadata(
             title=title,
             content=content,
@@ -135,6 +139,7 @@ class IngestionService:
         embeddings = self.embedding_service.embed_texts([c.text for c in chunks])
 
         note = self.note_repo.create_note(
+            user_id=user_id,
             title=title,
             filename=filename,
             file_type=file_type,
@@ -149,24 +154,25 @@ class IngestionService:
         try:
             self.vector_repo.upsert_note_chunks(
                 note_id=note.id,
+                user_id=user_id,
                 category=note.category_rel.name,
                 title=note.title,
                 chunks=chunks,
                 embeddings=embeddings,
             )
         except Exception:
-            self.note_repo.delete_note(note.id)
+            self.note_repo.delete_note(note.id, user_id=user_id)
             raise
 
         return note_to_detail(note)
 
-    def reindex_note(self, note_id: str) -> NoteDetailResponse | None:
-        """Re-extract metadata, re-chunk, and refresh ChromaDB vectors for an existing note."""
-        existing = self.note_repo.get_note(note_id)
+    def reindex_note(self, note_id: str, *, user_id: str) -> NoteDetailResponse | None:
+        """Re-extract metadata, re-chunk, and refresh ChromaDB vectors for a user's note."""
+        existing = self.note_repo.get_note(note_id, user_id=user_id)
         if existing is None:
             return None
 
-        other_categories = [c.name for c in self.note_repo.list_categories()]
+        other_categories = [c.name for c in self.note_repo.list_categories(user_id=user_id)]
         metadata = self.metadata_service.extract_metadata(
             title=existing.title,
             content=existing.content,
@@ -182,6 +188,7 @@ class IngestionService:
 
         updated = self.note_repo.update_note_index(
             note_id,
+            user_id=user_id,
             category_name=metadata.category,
             topic_tag=metadata.topic_tag,
             summary=metadata.summary,
@@ -194,6 +201,7 @@ class IngestionService:
 
         self.vector_repo.upsert_note_chunks(
             note_id=updated.id,
+            user_id=user_id,
             category=updated.category_rel.name,
             title=updated.title,
             chunks=chunks,
@@ -201,17 +209,17 @@ class IngestionService:
         )
         return note_to_detail(updated)
 
-    def delete_note(self, note_id: str) -> bool:
+    def delete_note(self, note_id: str, *, user_id: str) -> bool:
         """Remove note vectors from ChromaDB and record from relational storage."""
-        existing = self.note_repo.get_note(note_id)
+        existing = self.note_repo.get_note(note_id, user_id=user_id)
         if existing is None:
             return False
-        self.vector_repo.delete_note_chunks(note_id)
-        return self.note_repo.delete_note(note_id)
+        self.vector_repo.delete_note_chunks(note_id, user_id=user_id)
+        return self.note_repo.delete_note(note_id, user_id=user_id)
 
-    def get_tree(self, sort: str = "updated_desc") -> NoteTreeResponse:
-        """Build the symmetric category folder tree sorted according to request."""
-        grouped = self.note_repo.list_notes_grouped_by_category(sort=sort)
+    def get_tree(self, *, user_id: str, sort: str = "updated_desc") -> NoteTreeResponse:
+        """Build the user's symmetric category folder tree sorted according to request."""
+        grouped = self.note_repo.list_notes_grouped_by_category(user_id=user_id, sort=sort)
         folders: list[CategoryFolder] = []
         total_notes = 0
         for category, notes in grouped:

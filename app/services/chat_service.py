@@ -106,9 +106,10 @@ class ChatService:
             return query
         return f"{prior_user_msgs[-1]} {query}"
 
-    def answer_question(self, request: ChatRequest) -> ChatResponse:
-        """Retrieve scoped chunks and produce a conversational, grounded, inline-cited answer."""
+    def answer_question(self, request: ChatRequest, *, user_id: str) -> ChatResponse:
+        """Retrieve user-scoped chunks and produce a conversational, grounded, inline-cited answer."""
         scope_label = self._resolve_scope_label(
+            user_id=user_id,
             category_filter=request.category_filter,
             note_id_filter=request.note_id_filter,
         )
@@ -117,6 +118,7 @@ class ChatService:
         query_embedding = self.embedding_service.embed_query(retrieval_query)
         raw_chunks = self.vector_repo.query_similar(
             query_embedding,
+            user_id=user_id,
             top_k=max(self.top_k + 4, 12),
             category_filter=request.category_filter,
             note_id_filter=request.note_id_filter,
@@ -145,7 +147,7 @@ class ChatService:
             relevant = [c for c in reranked if _lexical_boost_score(retrieval_query, c) >= 0.14]
             ordered_chunks = (relevant or reranked[:3])[: self.top_k]
 
-        notes_map = self.note_repo.get_notes_by_ids([c.note_id for c in ordered_chunks])
+        notes_map = self.note_repo.get_notes_by_ids([c.note_id for c in ordered_chunks], user_id=user_id)
 
         sources: list[ChatSource] = []
         context_blocks: list[str] = []
@@ -225,11 +227,12 @@ class ChatService:
     def _resolve_scope_label(
         self,
         *,
+        user_id: str,
         category_filter: str | None,
         note_id_filter: str | None,
     ) -> str:
         if note_id_filter:
-            note = self.note_repo.get_note(note_id_filter)
+            note = self.note_repo.get_note(note_id_filter, user_id=user_id)
             if note is not None:
                 return note.filename
             return "Selected note"

@@ -1,4 +1,4 @@
-"""Relational repository for categories and knowledge notes (SQLite & PostgreSQL)."""
+"""Relational repository for per-user categories and knowledge notes (SQLite & PostgreSQL)."""
 
 import json
 import re
@@ -20,21 +20,28 @@ def normalize_category_key(name: str) -> str:
 
 
 class NoteRepository:
-    """Encapsulates all relational database operations for notes and categories."""
+    """Encapsulates all user-scoped relational database operations for notes and categories."""
 
     def __init__(self, db: Session) -> None:
         self.db = db
 
-    def list_categories(self) -> list[Category]:
-        """Return all existing categories ordered alphabetically."""
-        stmt = select(Category).order_by(Category.name.asc())
+    def list_categories(self, *, user_id: str) -> list[Category]:
+        """Return all existing categories for user_id ordered alphabetically."""
+        stmt = (
+            select(Category)
+            .where(Category.user_id == user_id)
+            .order_by(Category.name.asc())
+        )
         return list(self.db.scalars(stmt).all())
 
-    def find_matching_category(self, candidate_name: str) -> Category | None:
-        """Find an existing category matching canonical key or strong token equivalence."""
+    def find_matching_category(self, candidate_name: str, *, user_id: str) -> Category | None:
+        """Find an existing user category matching canonical key or strong token equivalence."""
         candidate_key = normalize_category_key(candidate_name)
         exact = self.db.scalar(
-            select(Category).where(Category.normalized_name == candidate_key)
+            select(Category).where(
+                Category.user_id == user_id,
+                Category.normalized_name == candidate_key,
+            )
         )
         if exact is not None:
             return exact
@@ -43,7 +50,7 @@ class NoteRepository:
         if not candidate_tokens:
             return None
 
-        for existing in self.list_categories():
+        for existing in self.list_categories(user_id=user_id):
             existing_tokens = {
                 t for t in existing.normalized_name.split() if t not in {"and", "the", "of", "for"}
             }
@@ -57,14 +64,15 @@ class NoteRepository:
                 return existing
         return None
 
-    def get_or_create_category(self, name: str) -> Category:
-        """Consolidate against existing categories or create a clean new folder."""
+    def get_or_create_category(self, name: str, *, user_id: str) -> Category:
+        """Consolidate against user's existing categories or create a new folder."""
         clean_name = " ".join(name.strip().split()) or "General"
-        matched = self.find_matching_category(clean_name)
+        matched = self.find_matching_category(clean_name, user_id=user_id)
         if matched is not None:
             return matched
 
         category = Category(
+            user_id=user_id,
             name=clean_name[:120],
             normalized_name=normalize_category_key(clean_name)[:120],
         )
@@ -76,6 +84,7 @@ class NoteRepository:
     def create_note(
         self,
         *,
+        user_id: str,
         title: str,
         filename: str,
         file_type: str,
@@ -87,10 +96,11 @@ class NoteRepository:
         chunk_count: int,
         status: str = "Indexed",
     ) -> Note:
-        """Create and persist a new note under its consolidated category."""
-        category = self.get_or_create_category(category_name)
+        """Create and persist a new note under the user's consolidated category."""
+        category = self.get_or_create_category(category_name, user_id=user_id)
         now = datetime.now(timezone.utc)
         note = Note(
+            user_id=user_id,
             title=title[:255],
             filename=filename[:255],
             file_type=file_type[:16],
@@ -110,42 +120,39 @@ class NoteRepository:
         _ = note.category_rel
         return note
 
-    def get_note(self, note_id: str) -> Note | None:
-        """Fetch a single note by ID with its category relationship loaded."""
+    def get_note(self, note_id: str, *, user_id: str) -> Note | None:
+        """Fetch a single note by ID scoped to user_id."""
         stmt = (
             select(Note)
             .options(joinedload(Note.category_rel))
-            .where(Note.id == note_id)
+            .where(Note.id == note_id, Note.user_id == user_id)
         )
         return self.db.scalar(stmt)
 
-    def get_note_by_filename(self, filename: str) -> Note | None:
-        """Fetch a single note by exact filename."""
-        stmt = (
-            select(Note)
-            .options(joinedload(Note.category_rel))
-            .where(Note.filename == filename)
-        )
-        return self.db.scalar(stmt)
-
-    def get_notes_by_ids(self, note_ids: list[str]) -> dict[str, Note]:
-        """Fetch multiple notes keyed by ID."""
+    def get_notes_by_ids(self, note_ids: list[str], *, user_id: str) -> dict[str, Note]:
+        """Fetch multiple notes keyed by ID scoped to user_id."""
         if not note_ids:
             return {}
         stmt = (
             select(Note)
             .options(joinedload(Note.category_rel))
-            .where(Note.id.in_(note_ids))
+            .where(Note.id.in_(note_ids), Note.user_id == user_id)
         )
         notes = self.db.scalars(stmt).all()
         return {note.id: note for note in notes}
 
     def list_notes_grouped_by_category(
         self,
+        *,
+        user_id: str,
         sort: str = "updated_desc",
     ) -> list[tuple[Category, list[Note]]]:
-        """Return categories paired with their sorted notes for symmetric tree rendering."""
-        stmt = select(Note).options(joinedload(Note.category_rel))
+        """Return user's categories paired with their sorted notes."""
+        stmt = (
+            select(Note)
+            .options(joinedload(Note.category_rel))
+            .where(Note.user_id == user_id)
+        )
         if sort == "updated_asc":
             stmt = stmt.order_by(Note.updated_at.asc())
         elif sort == "title_asc":
@@ -177,6 +184,7 @@ class NoteRepository:
         self,
         note_id: str,
         *,
+        user_id: str,
         category_name: str,
         topic_tag: str,
         summary: str,
@@ -184,13 +192,13 @@ class NoteRepository:
         chunk_count: int,
         status: str = "Indexed",
     ) -> Note | None:
-        """Update a note's extracted metadata and indexing stats during re-indexing."""
-        note = self.get_note(note_id)
+        """Update a user's note metadata and indexing stats during re-indexing."""
+        note = self.get_note(note_id, user_id=user_id)
         if note is None:
             return None
 
         old_category_id = note.category_id
-        new_category = self.get_or_create_category(category_name)
+        new_category = self.get_or_create_category(category_name, user_id=user_id)
         note.category_id = new_category.id
         note.topic_tag = topic_tag[:64]
         note.summary = summary
@@ -208,9 +216,9 @@ class NoteRepository:
 
         return note
 
-    def delete_note(self, note_id: str) -> bool:
-        """Delete a note by ID and prune its category if now empty."""
-        note = self.get_note(note_id)
+    def delete_note(self, note_id: str, *, user_id: str) -> bool:
+        """Delete a user's note by ID and prune its category if now empty."""
+        note = self.get_note(note_id, user_id=user_id)
         if note is None:
             return False
 
@@ -231,8 +239,8 @@ class NoteRepository:
                 self.db.delete(category)
                 self.db.commit()
 
-    def search_notes_keyword(self, query: str, limit: int = 10) -> list[Note]:
-        """Case-insensitive keyword search matching all query tokens across note fields."""
+    def search_notes_keyword(self, query: str, *, user_id: str, limit: int = 10) -> list[Note]:
+        """Case-insensitive keyword search scoped to user_id."""
         terms = [t for t in query.strip().split() if t]
         if not terms:
             return []
@@ -256,12 +264,15 @@ class NoteRepository:
             select(Note)
             .join(Category)
             .options(joinedload(Note.category_rel))
-            .where(and_(*token_filters))
+            .where(Note.user_id == user_id, and_(*token_filters))
             .order_by(Note.updated_at.desc())
             .limit(limit)
         )
         return list(self.db.scalars(stmt).all())
 
-    def count_notes(self) -> int:
-        """Return total number of stored notes."""
-        return int(self.db.scalar(select(func.count(Note.id))) or 0)
+    def count_notes(self, *, user_id: str | None = None) -> int:
+        """Return total number of stored notes (optionally scoped to user_id)."""
+        stmt = select(func.count(Note.id))
+        if user_id is not None:
+            stmt = stmt.where(Note.user_id == user_id)
+        return int(self.db.scalar(stmt) or 0)

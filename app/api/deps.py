@@ -1,13 +1,15 @@
-"""FastAPI dependency providers for repositories and domain services."""
+"""FastAPI dependency providers for auth, repositories, and domain services."""
 
-from functools import lru_cache
 import threading
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException, Request, status
+import httpx
+import jwt
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.db.database import get_db
+from app.models.schemas import CurrentUser
 from app.repositories.note_repository import NoteRepository
 from app.repositories.vector_repository import VectorRepository
 from app.services.ai.embedding_service import EmbeddingService
@@ -17,9 +19,14 @@ from app.services.chat_service import ChatService
 from app.services.ingestion_service import IngestionService
 from app.services.search_service import SearchService
 
-
 _vector_repo_lock = threading.Lock()
 _vector_repo_instance: VectorRepository | None = None
+
+_embedding_lock = threading.Lock()
+_embedding_instance: EmbeddingService | None = None
+
+_llm_lock = threading.Lock()
+_llm_instance: LLMClient | None = None
 
 
 def get_vector_repository() -> VectorRepository:
@@ -33,16 +40,105 @@ def get_vector_repository() -> VectorRepository:
     return _vector_repo_instance
 
 
-@lru_cache(maxsize=1)
 def get_embedding_service() -> EmbeddingService:
-    """Return cached local sentence-transformers embedding service."""
-    return EmbeddingService(model_name=get_settings().embedding_model)
+    """Return thread-safe singleton embedding service (API or local)."""
+    global _embedding_instance
+    if _embedding_instance is not None:
+        return _embedding_instance
+    with _embedding_lock:
+        if _embedding_instance is None:
+            _embedding_instance = EmbeddingService(settings=get_settings())
+    return _embedding_instance
 
 
-@lru_cache(maxsize=1)
 def get_llm_client() -> LLMClient:
-    """Return cached configurable LLM client."""
-    return LLMClient(settings=get_settings())
+    """Return thread-safe singleton LLM client."""
+    global _llm_instance
+    if _llm_instance is not None:
+        return _llm_instance
+    with _llm_lock:
+        if _llm_instance is None:
+            _llm_instance = LLMClient(settings=get_settings())
+    return _llm_instance
+
+
+def get_current_user(
+    request: Request,
+    settings: Settings = Depends(get_settings),
+) -> CurrentUser:
+    """Validate Supabase Bearer JWT or allow local DEV_AUTH_BYPASS."""
+    if settings.dev_auth_bypass:
+        test_uid = request.headers.get("X-Test-User-Id", "").strip()
+        return CurrentUser(
+            id=test_uid or "dev-local-user",
+            email=f"{test_uid or 'dev'}@kith.local",
+        )
+
+    auth_header = request.headers.get("Authorization", "")
+    if not auth_header.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid Authorization Bearer token.",
+        )
+
+    token = auth_header.removeprefix("Bearer ").strip()
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Empty Bearer token.",
+        )
+
+    if settings.supabase_jwt_secret:
+        try:
+            payload = jwt.decode(
+                token,
+                settings.supabase_jwt_secret,
+                algorithms=["HS256"],
+                audience="authenticated",
+            )
+            sub = str(payload.get("sub", "")).strip()
+            if not sub:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token subject.")
+            return CurrentUser(id=sub, email=payload.get("email"))
+        except jwt.PyJWTError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Invalid or expired token: {exc}",
+            ) from exc
+
+    if settings.supabase_url and settings.supabase_anon_key:
+        try:
+            url = f"{settings.supabase_url.rstrip('/')}/auth/v1/user"
+            with httpx.Client(timeout=10.0) as client:
+                resp = client.get(
+                    url,
+                    headers={
+                        "apikey": settings.supabase_anon_key,
+                        "Authorization": f"Bearer {token}",
+                    },
+                )
+            if resp.status_code != 200:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Supabase rejected access token.",
+                )
+            data = resp.json()
+            uid = str(data.get("id", "")).strip()
+            if not uid:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid user payload.")
+            return CurrentUser(id=uid, email=data.get("email"))
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=f"Auth verification failed: {exc}",
+            ) from exc
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Authentication is enabled but Supabase credentials are not configured.",
+    )
 
 
 def get_note_repository(db: Session = Depends(get_db)) -> NoteRepository:

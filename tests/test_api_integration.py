@@ -245,7 +245,60 @@ def test_resume_section_extraction_and_project_counting_query(api_client: TestCl
     assert "[1]" in f_data["answer"]
 
 
+def test_multi_tenant_isolation_between_users(api_client: TestClient) -> None:
+    headers_a = {"X-Test-User-Id": "user-a"}
+    headers_b = {"X-Test-User-Id": "user-b"}
+
+    res_a = api_client.post(
+        "/api/notes/create",
+        headers=headers_a,
+        json={
+            "title": "Project Apollo",
+            "category": "AI and Machine Learning",
+            "content": "# Apollo\nSecret internal architecture for Project Apollo.",
+        },
+    )
+    assert res_a.status_code == 201
+    note_a_id = res_a.json()["id"]
+
+    # User B creates a note in the same category name (per-user unique constraint)
+    res_b = api_client.post(
+        "/api/notes/create",
+        headers=headers_b,
+        json={
+            "title": "Project Zeus",
+            "category": "AI and Machine Learning",
+            "content": "# Zeus\nPublic notes for Project Zeus.",
+        },
+    )
+    assert res_b.status_code == 201
+
+    # User B tree only contains Project Zeus
+    tree_b = api_client.get("/api/notes/tree", headers=headers_b).json()
+    assert tree_b["total_notes"] == 1
+    assert tree_b["folders"][0]["notes"][0]["title"] == "Project Zeus"
+
+    # User B cannot read or delete User A's note
+    assert api_client.get(f"/api/notes/{note_a_id}", headers=headers_b).status_code == 404
+    assert api_client.delete(f"/api/notes/{note_a_id}", headers=headers_b).status_code == 404
+
+    # User B search & RAG chat cannot see User A's Apollo note
+    search_b = api_client.get("/api/search", params={"q": "Apollo", "mode": "keyword"}, headers=headers_b).json()
+    assert search_b["total"] == 0
+
+    chat_b = api_client.post(
+        "/api/chat",
+        headers=headers_b,
+        json={"query": "What is Project Apollo?"},
+    ).json()
+    assert all(src["note_id"] != note_a_id for src in chat_b["sources"])
+
+
 def test_workspace_html_and_health_endpoints(api_client: TestClient) -> None:
+    auth_cfg = api_client.get("/api/auth/config")
+    assert auth_cfg.status_code == 200
+    assert "auth_enabled" in auth_cfg.json()
+
     html_res = api_client.get("/")
     assert html_res.status_code == 200
     assert "kith" in html_res.text

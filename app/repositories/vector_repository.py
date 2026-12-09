@@ -1,4 +1,4 @@
-"""ChromaDB repository supporting PersistentClient, HttpClient, and CloudClient."""
+"""ChromaDB repository supporting PersistentClient, HttpClient, and CloudClient with user isolation."""
 
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -17,6 +17,7 @@ class RetrievedChunk:
 
     chunk_id: str
     note_id: str
+    user_id: str
     category: str
     title: str
     section: str
@@ -26,7 +27,7 @@ class RetrievedChunk:
 
 
 class VectorRepository:
-    """Manages ChromaDB chunk vectors and metadata filtering across persistent, HTTP, and cloud modes."""
+    """Manages ChromaDB chunk vectors and strict per-user metadata filtering."""
 
     def __init__(
         self,
@@ -118,13 +119,14 @@ class VectorRepository:
         self,
         *,
         note_id: str,
+        user_id: str,
         category: str,
         title: str,
         chunks: list[TextChunk],
         embeddings: list[list[float]],
     ) -> int:
-        """Replace all stored vectors for note_id with fresh chunk embeddings."""
-        self.delete_note_chunks(note_id)
+        """Replace all stored vectors for note_id with fresh user-scoped chunk embeddings."""
+        self.delete_note_chunks(note_id, user_id=user_id)
         if not chunks:
             return 0
 
@@ -133,6 +135,7 @@ class VectorRepository:
         metadatas: list[dict[str, Any]] = [
             {
                 "note_id": note_id,
+                "user_id": user_id,
                 "category": category,
                 "title": title,
                 "section": chunk.section,
@@ -148,9 +151,14 @@ class VectorRepository:
         )
         return len(chunks)
 
-    def delete_note_chunks(self, note_id: str) -> None:
-        """Delete all vector chunks belonging to note_id."""
-        self.collection.delete(where={"note_id": note_id})
+    def delete_note_chunks(self, note_id: str, *, user_id: str | None = None) -> None:
+        """Delete all vector chunks belonging to note_id (and user_id when provided)."""
+        if user_id:
+            self.collection.delete(
+                where={"$and": [{"note_id": note_id}, {"user_id": user_id}]}
+            )
+        else:
+            self.collection.delete(where={"note_id": note_id})
 
     def count_chunks(self) -> int:
         """Return total vector chunk count in the collection."""
@@ -160,38 +168,33 @@ class VectorRepository:
         self,
         query_embedding: list[float],
         *,
+        user_id: str,
         top_k: int = 5,
         category_filter: str | None = None,
         note_id_filter: str | None = None,
     ) -> list[RetrievedChunk]:
-        """Query top-k similar chunks with optional Chroma metadata filtering."""
+        """Query top-k similar chunks strictly scoped to user_id."""
         total = self.count_chunks()
         if total == 0:
             return []
 
-        where_filter: dict[str, Any] | None = None
-        if note_id_filter and category_filter:
-            where_filter = {
-                "$and": [
-                    {"note_id": note_id_filter},
-                    {"category": category_filter},
-                ]
-            }
-        elif note_id_filter:
-            where_filter = {"note_id": note_id_filter}
-        elif category_filter:
-            where_filter = {"category": category_filter}
+        conditions: list[dict[str, Any]] = [{"user_id": user_id}]
+        if note_id_filter:
+            conditions.append({"note_id": note_id_filter})
+        if category_filter:
+            conditions.append({"category": category_filter})
+
+        where_filter: dict[str, Any] = (
+            conditions[0] if len(conditions) == 1 else {"$and": conditions}
+        )
 
         n_results = min(max(1, top_k), total)
-        query_kwargs: dict[str, Any] = {
-            "query_embeddings": [query_embedding],
-            "n_results": n_results,
-            "include": ["documents", "metadatas", "distances"],
-        }
-        if where_filter is not None:
-            query_kwargs["where"] = where_filter
-
-        raw = self.collection.query(**query_kwargs)
+        raw = self.collection.query(
+            query_embeddings=[query_embedding],
+            n_results=n_results,
+            where=where_filter,
+            include=["documents", "metadatas", "distances"],
+        )
         ids = (raw.get("ids") or [[]])[0]
         docs = (raw.get("documents") or [[]])[0]
         metas = (raw.get("metadatas") or [[]])[0]
@@ -204,6 +207,7 @@ class VectorRepository:
                 RetrievedChunk(
                     chunk_id=chunk_id,
                     note_id=str(meta.get("note_id", "")),
+                    user_id=str(meta.get("user_id", "")),
                     category=str(meta.get("category", "")),
                     title=str(meta.get("title", "")),
                     section=str(meta.get("section", "Overview")),

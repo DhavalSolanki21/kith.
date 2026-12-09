@@ -56,6 +56,7 @@ def test_embeddings_and_chromadb_category_filtering(tmp_path: Path) -> None:
 
     repo.upsert_note_chunks(
         note_id="note-ai",
+        user_id="user-1",
         category="AI & Machine Learning",
         title="RAG Pipelines",
         chunks=chunks_ai,
@@ -63,6 +64,7 @@ def test_embeddings_and_chromadb_category_filtering(tmp_path: Path) -> None:
     )
     repo.upsert_note_chunks(
         note_id="note-py",
+        user_id="user-1",
         category="Python Engineering",
         title="FastAPI Routes",
         chunks=chunks_py,
@@ -71,15 +73,19 @@ def test_embeddings_and_chromadb_category_filtering(tmp_path: Path) -> None:
     assert repo.count_chunks() == len(chunks_ai) + len(chunks_py)
 
     q_emb = embedder.embed_query("How does cosine similarity grounding work in RAG?")
-    all_hits = repo.query_similar(q_emb, top_k=5)
+    all_hits = repo.query_similar(q_emb, user_id="user-1", top_k=5)
     assert all_hits[0].note_id == "note-ai"
     assert 0.0 <= all_hits[0].similarity <= 1.0
 
-    filtered_hits = repo.query_similar(q_emb, top_k=5, category_filter="Python Engineering")
+    filtered_hits = repo.query_similar(q_emb, user_id="user-1", top_k=5, category_filter="Python Engineering")
     assert len(filtered_hits) >= 1
     assert all(hit.category == "Python Engineering" for hit in filtered_hits)
 
-    repo.delete_note_chunks("note-ai")
+    # Different user_id must see 0 chunks
+    other_user_hits = repo.query_similar(q_emb, user_id="user-2", top_k=5)
+    assert other_user_hits == []
+
+    repo.delete_note_chunks("note-ai", user_id="user-1")
     assert repo.count_chunks() == len(chunks_py)
 
 
