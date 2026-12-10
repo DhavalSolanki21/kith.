@@ -28,7 +28,8 @@ progress.txt
 .agents/
 .gemini/
 adapters/
-scripts/
+scripts/*
+!scripts/redteam_eval.py
 GSD-STYLE.md
 PROJECT_RULES.md
 VERSION

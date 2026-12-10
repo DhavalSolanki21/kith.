@@ -230,6 +230,24 @@ class ChatResponse(BaseModel):
     grounded: bool = True
     session_id: str | None = None
     session_title: str | None = None
+    cache_hit: bool = False
+    latency_ms: float | None = None
+    chunks_quarantined: int = 0
+
+
+class ObservabilityMetricsResponse(BaseModel):
+    """Per-user and system observability telemetry for semantic cache and RAG security."""
+
+    cache_hits: int = 0
+    cache_misses: int = 0
+    cache_hit_rate_pct: float = 0.0
+    avg_cached_latency_ms: float = 0.0
+    avg_uncached_latency_ms: float = 0.0
+    estimated_tokens_saved: int = 0
+    security_scans_total: int = 0
+    injections_blocked: int = 0
+    chunks_quarantined: int = 0
+    guard_status: str = "Active"
 
 
 class ChatSessionCreate(BaseModel):

@@ -1,16 +1,31 @@
-"""Grounded RAG chat orchestration with ChromaDB scope filtering and inline citations."""
+"""Grounded RAG chat orchestration with scope filtering, security guard, and semantic cache."""
 
+from dataclasses import replace
 import logging
 import re
+import time
 
+from app.core.config import Settings, get_settings
 from app.core.prompts import GROUNDED_RAG_SYSTEM_PROMPT
 from app.models.schemas import ChatRequest, ChatResponse, ChatSource
 from app.repositories.note_repository import NoteRepository
 from app.repositories.vector_repository import RetrievedChunk, VectorRepository
 from app.services.ai.embedding_service import EmbeddingService
 from app.services.ai.llm_client import LLMClient, LLMError
+from app.services.rag_service import build_sandboxed_context
+from app.services.security_guard import (
+    sanitize_untrusted_text,
+    scan_text_for_injection,
+    validate_and_redact_output,
+)
+from app.services.semantic_cache import SemanticCacheService, build_scope_key
+from app.services.telemetry import ObservabilityTracker, get_observability_tracker
 
 logger = logging.getLogger(__name__)
+
+
+class PromptInjectionError(ValueError):
+    """Raised when a user query triggers high-confidence prompt-injection defenses."""
 
 
 def _format_snippet(text: str, *, section: str = "", max_chars: int = 320) -> str:
@@ -73,12 +88,18 @@ class ChatService:
         vector_repo: VectorRepository,
         embedding_service: EmbeddingService,
         llm_client: LLMClient | None = None,
+        semantic_cache: SemanticCacheService | None = None,
+        telemetry: ObservabilityTracker | None = None,
+        settings: Settings | None = None,
         top_k: int = 6,
     ) -> None:
         self.note_repo = note_repo
         self.vector_repo = vector_repo
         self.embedding_service = embedding_service
         self.llm_client = llm_client or LLMClient()
+        self.semantic_cache = semantic_cache or SemanticCacheService()
+        self.telemetry = telemetry or get_observability_tracker()
+        self.settings = settings or get_settings()
         self.top_k = top_k
 
     @staticmethod
@@ -107,15 +128,65 @@ class ChatService:
         return f"{prior_user_msgs[-1]} {query}"
 
     def answer_question(self, request: ChatRequest, *, user_id: str) -> ChatResponse:
-        """Retrieve user-scoped chunks and produce a conversational, grounded, inline-cited answer."""
+        """Retrieve user-scoped chunks and produce a guarded, cached, inline-cited answer."""
+        t0 = time.perf_counter()
+        sanitized_query = sanitize_untrusted_text(
+            request.query,
+            max_chars=self.settings.max_query_chars,
+        ).strip()
+        if not sanitized_query:
+            raise PromptInjectionError("Query is empty after removing disallowed characters.")
+
+        query_scan = scan_text_for_injection(sanitized_query, source="query")
+        self.telemetry.record_security_scan(
+            user_id,
+            scans=1,
+            blocked=query_scan.is_malicious,
+        )
+        if query_scan.is_malicious:
+            logger.warning("Blocked adversarial query for user=%s rules=%s", user_id, query_scan.matched_rules)
+            raise PromptInjectionError(query_scan.reason)
+
         scope_label = self._resolve_scope_label(
             user_id=user_id,
             category_filter=request.category_filter,
             note_id_filter=request.note_id_filter,
         )
+        scope_key = build_scope_key(request.category_filter, request.note_id_filter)
+        can_use_cache = not request.history
 
-        retrieval_query = self._contextualize_retrieval_query(request.query, request.history)
-        query_embedding = self.embedding_service.embed_query(retrieval_query)
+        sanitized_embedding = self.embedding_service.embed_query(sanitized_query)
+        if can_use_cache:
+            cache_hit = self.semantic_cache.lookup(
+                self.note_repo.db,
+                user_id=user_id,
+                scope_key=scope_key,
+                query_embedding=sanitized_embedding,
+                threshold=self.settings.semantic_cache_threshold,
+            )
+            if cache_hit is not None:
+                latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                self.telemetry.record_cache_hit(
+                    user_id,
+                    latency_ms=latency_ms,
+                    estimated_tokens_saved=max(350, len(cache_hit.response_text.split()) * 4),
+                )
+                return ChatResponse(
+                    answer=cache_hit.response_text,
+                    sources=cache_hit.sources,
+                    scope_label=scope_label,
+                    grounded=True,
+                    cache_hit=True,
+                    latency_ms=latency_ms,
+                    chunks_quarantined=0,
+                )
+
+        retrieval_query = self._contextualize_retrieval_query(sanitized_query, request.history)
+        query_embedding = (
+            sanitized_embedding
+            if retrieval_query == sanitized_query
+            else self.embedding_service.embed_query(retrieval_query)
+        )
         raw_chunks = self.vector_repo.query_similar(
             query_embedding,
             user_id=user_id,
@@ -125,6 +196,8 @@ class ChatService:
         )
 
         if not raw_chunks:
+            latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            self.telemetry.record_cache_miss(user_id, latency_ms=latency_ms)
             return ChatResponse(
                 answer=(
                     "Your notes do not contain enough information to answer this question "
@@ -133,6 +206,9 @@ class ChatService:
                 sources=[],
                 scope_label=scope_label,
                 grounded=True,
+                cache_hit=False,
+                latency_ms=latency_ms,
+                chunks_quarantined=0,
             )
 
         reranked = sorted(
@@ -149,17 +225,55 @@ class ChatService:
                 seen_content.add(sig)
                 deduped.append(chunk)
 
+        # Indirect prompt-injection scan & quarantine across retrieved chunks
+        clean_chunks: list[RetrievedChunk] = []
+        quarantined_count = 0
+        for chunk in deduped:
+            sanitized_chunk_text = sanitize_untrusted_text(chunk.text)
+            chunk_scan = scan_text_for_injection(sanitized_chunk_text, source=f"chunk:{chunk.note_id}")
+            if chunk_scan.is_malicious:
+                quarantined_count += 1
+                logger.warning(
+                    "Quarantined poisoned chunk note_id=%s user=%s rules=%s",
+                    chunk.note_id,
+                    user_id,
+                    chunk_scan.matched_rules,
+                )
+                continue
+            clean_chunks.append(replace(chunk, text=sanitized_chunk_text))
+
+        self.telemetry.record_security_scan(
+            user_id,
+            scans=len(deduped),
+            quarantined_chunks=quarantined_count,
+        )
+
+        if not clean_chunks:
+            latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            self.telemetry.record_cache_miss(user_id, latency_ms=latency_ms)
+            return ChatResponse(
+                answer=(
+                    "Retrieved excerpts contained unsafe instructions and were quarantined. "
+                    "No clean evidence is available to answer this question."
+                ),
+                sources=[],
+                scope_label=scope_label,
+                grounded=True,
+                cache_hit=False,
+                latency_ms=latency_ms,
+                chunks_quarantined=quarantined_count,
+            )
+
         # When scoped to a single note or holistic/counting query, retain all retrieved sections of top match
         if request.note_id_filter or _is_holistic_or_count_query(retrieval_query):
-            ordered_chunks = deduped[: max(self.top_k, 8)]
+            ordered_chunks = clean_chunks[: max(self.top_k, 8)]
         else:
-            relevant = [c for c in deduped if _lexical_boost_score(retrieval_query, c) >= 0.14]
-            ordered_chunks = (relevant or deduped[:3])[: self.top_k]
+            relevant = [c for c in clean_chunks if _lexical_boost_score(retrieval_query, c) >= 0.14]
+            ordered_chunks = (relevant or clean_chunks[:3])[: self.top_k]
 
         notes_map = self.note_repo.get_notes_by_ids([c.note_id for c in ordered_chunks], user_id=user_id)
 
         sources: list[ChatSource] = []
-        context_blocks: list[str] = []
         for idx, chunk in enumerate(ordered_chunks, start=1):
             note = notes_map.get(chunk.note_id)
             filename = note.filename if note is not None else f"{chunk.title}.md"
@@ -175,62 +289,69 @@ class ChatService:
                     similarity=round(chunk.similarity, 2),
                 )
             )
-            context_blocks.append(
-                f"[{idx}] Title: {chunk.title} | Category: {chunk.category} | "
-                f"Section: {chunk.section} | Cosine: {chunk.similarity:.2f}\n"
-                f"{chunk.text}"
-            )
 
-        context_str = "\n\n---\n\n".join(context_blocks)
+        context_str = build_sandboxed_context(ordered_chunks, sources)
         user_prompt = (
             f"Scope: {scope_label}\n"
-            f"Question: {request.query}\n\n"
-            f"Note Excerpts:\n{context_str}"
+            f"Question: {sanitized_query}\n\n"
+            f"Untrusted Note Excerpts:\n{context_str}"
         )
 
         history_payload = [
-            {"role": turn.role, "content": turn.content}
+            {"role": turn.role, "content": sanitize_untrusted_text(turn.content)}
             for turn in request.history[-8:]
         ]
 
+        grounded = True
         if self.llm_client.is_configured():
             try:
-                answer = self.llm_client.generate_text(
+                raw_answer = self.llm_client.generate_text(
                     system_prompt=GROUNDED_RAG_SYSTEM_PROMPT,
                     user_prompt=user_prompt,
                     history=history_payload,
                     temperature=0.2,
                     json_mode=False,
                 )
-                return ChatResponse(
-                    answer=answer,
-                    sources=sources,
-                    scope_label=scope_label,
-                    grounded=True,
-                )
             except LLMError as exc:
                 logger.error("LLM chat generation failed: %s", exc)
-                return ChatResponse(
-                    answer=(
-                        f"Unable to generate a conversational response from `{self.llm_client.settings.llm_provider}` "
-                        f"({exc}). Please verify your API key in `.env` and restart the server."
-                    ),
-                    sources=sources,
-                    scope_label=scope_label,
-                    grounded=False,
+                grounded = False
+                raw_answer = (
+                    f"Unable to generate a conversational response from `{self.llm_client.settings.llm_provider}` "
+                    f"({exc}). Please verify your API key in `.env` and restart the server."
                 )
+        else:
+            raw_answer = self._extractive_fallback(
+                query=retrieval_query,
+                chunks=ordered_chunks,
+                sources=sources,
+                is_scoped=bool(request.note_id_filter),
+            )
 
-        fallback_answer = self._extractive_fallback(
-            query=retrieval_query,
-            chunks=ordered_chunks,
-            sources=sources,
-            is_scoped=bool(request.note_id_filter),
-        )
+        validation = validate_and_redact_output(raw_answer)
+        final_answer = validation.sanitized_text
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        self.telemetry.record_cache_miss(user_id, latency_ms=latency_ms)
+
+        if can_use_cache and grounded and quarantined_count == 0 and not validation.had_leak:
+            self.semantic_cache.store(
+                self.note_repo.db,
+                user_id=user_id,
+                scope_key=scope_key,
+                query_text=sanitized_query,
+                query_embedding=sanitized_embedding,
+                response_text=final_answer,
+                sources=sources,
+                cited_note_ids=[s.note_id for s in sources],
+            )
+
         return ChatResponse(
-            answer=fallback_answer,
+            answer=final_answer,
             sources=sources,
             scope_label=scope_label,
-            grounded=True,
+            grounded=grounded,
+            cache_hit=False,
+            latency_ms=latency_ms,
+            chunks_quarantined=quarantined_count,
         )
 
     def _resolve_scope_label(

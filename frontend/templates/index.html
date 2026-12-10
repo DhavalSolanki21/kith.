@@ -335,6 +335,19 @@
             </div>
             <button
               type="button"
+              id="telemetry-open-btn"
+              class="guard-pill-btn"
+              aria-label="Telemetry and Guard status"
+              title="Telemetry & Guard"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
+              <span class="guard-pill-label">Guard</span>
+            </button>
+            <button
+              type="button"
               id="chat-maximize-btn"
               class="icon-btn"
               aria-pressed="false"
@@ -553,6 +566,57 @@
 
       <article class="drawer-content" id="drawer-content"></article>
     </aside>
+
+    <!-- Telemetry & Guard Modal -->
+    <div class="telemetry-backdrop hidden" id="telemetry-backdrop"></div>
+    <section
+      class="telemetry-modal hidden"
+      id="telemetry-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="telemetry-modal-title"
+    >
+      <div class="telemetry-modal-head">
+        <div>
+          <h2 id="telemetry-modal-title">Telemetry &amp; Guard</h2>
+          <span class="status-pill telemetry-status-pill">
+            <span class="status-dot"></span>
+            <span id="telemetry-guard-status">Active</span>
+          </span>
+        </div>
+        <button type="button" id="telemetry-close-btn" class="icon-btn" aria-label="Close telemetry modal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </div>
+      <div class="telemetry-grid">
+        <div class="telemetry-card">
+          <span class="telemetry-label">Semantic Cache Hit Rate</span>
+          <strong class="telemetry-value mono" id="tm-hit-rate">0.0%</strong>
+          <span class="telemetry-sub mono" id="tm-hit-counts">0 hits · 0 misses</span>
+        </div>
+        <div class="telemetry-card">
+          <span class="telemetry-label">Latency Savings</span>
+          <strong class="telemetry-value mono" id="tm-cached-latency">0 ms</strong>
+          <span class="telemetry-sub mono" id="tm-uncached-latency">vs 0 ms uncached</span>
+        </div>
+        <div class="telemetry-card">
+          <span class="telemetry-label">Estimated Tokens Saved</span>
+          <strong class="telemetry-value mono" id="tm-tokens-saved">0</strong>
+          <span class="telemetry-sub mono">Tenant-scoped pgvector cache</span>
+        </div>
+        <div class="telemetry-card">
+          <span class="telemetry-label">Prompt-Injection Shield</span>
+          <strong class="telemetry-value mono" id="tm-injections-blocked">0 blocked</strong>
+          <span class="telemetry-sub mono" id="tm-guard-scans">0 quarantined · 0 scans</span>
+        </div>
+      </div>
+      <div class="telemetry-modal-foot">
+        <button type="button" id="telemetry-refresh-btn" class="btn-ghost">Refresh</button>
+      </div>
+    </section>
   </div>
 
   <script src="/static/js/app.js" defer></script>

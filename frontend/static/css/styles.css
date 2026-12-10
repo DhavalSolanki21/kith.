@@ -1235,9 +1235,135 @@ a:focus-visible {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+.guard-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.guard-pill-btn:hover {
+  background: rgba(61, 107, 89, 0.16);
+}
+
+.guard-pill-btn svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.cache-hit-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  background: var(--accent-tint);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
+}
+
+.msg-head-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Telemetry & Guard Modal */
+.telemetry-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(28, 27, 24, 0.22);
+  z-index: 70;
+}
+
+.telemetry-modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(480px, calc(100vw - 28px));
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  padding: 18px;
+  z-index: 75;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.telemetry-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.telemetry-modal-head h2 {
+  margin: 0 0 4px 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.telemetry-status-pill {
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.telemetry-card {
+  background: var(--bg-app);
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.telemetry-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.telemetry-value {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.telemetry-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.telemetry-modal-foot {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .indexed-counter {
@@ -2546,6 +2672,19 @@ a:focus-visible {
   .pipeline-step {
     font-size: 12px;
     gap: 5px;
+  }
+
+  .guard-pill-btn {
+    width: 30px;
+    padding: 0;
+  }
+
+  .guard-pill-label {
+    display: none;
+  }
+
+  .telemetry-grid {
+    grid-template-columns: 1fr;
   }
 }
 

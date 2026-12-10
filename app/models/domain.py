@@ -165,3 +165,24 @@ class ChatMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     session_rel: Mapped[ChatSession] = relationship("ChatSession", back_populates="messages")
+
+
+class SemanticCacheEntry(Base):
+    """Tenant-scoped pgvector semantic cache entry for repeated RAG queries."""
+
+    __tablename__ = "semantic_cache"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    user_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    scope_key: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    query_text: Mapped[str] = mapped_column(Text, nullable=False)
+    query_embedding: Mapped[list[float]] = mapped_column(
+        Vector(768).with_variant(Text(), "sqlite"),
+        nullable=False,
+    )
+    response_text: Mapped[str] = mapped_column(Text, nullable=False)
+    sources_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    cited_note_ids_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    hit_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    last_hit_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

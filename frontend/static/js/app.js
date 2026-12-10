@@ -711,10 +711,15 @@ function appendChatMessage(role, content, extra = {}) {
         .join("")
     : `<div class="sources-empty">No matching references in selected scope.</div>`;
 
+  const cachePillHtml = extra.cacheHit ? `<span class="cache-hit-badge">Cached</span>` : "";
+
   card.innerHTML = `
     <div class="msg-assistant-head">
       <span class="msg-brand">kith<span class="wordmark-dot">.</span></span>
-      <span class="mono">${escapeHtml(extra.scopeLabel || "All notes")}</span>
+      <span class="msg-head-meta">
+        ${cachePillHtml}
+        <span class="mono">${escapeHtml(extra.scopeLabel || "All notes")}</span>
+      </span>
     </div>
     <div class="msg-prose">${answerHtml}</div>
     <div class="sources-box">
@@ -807,6 +812,7 @@ async function submitChat(queryText) {
     appendChatMessage("assistant", data.answer, {
       sources: data.sources,
       scopeLabel: data.scope_label,
+      cacheHit: Boolean(data.cache_hit),
     });
   } catch (err) {
     loadingCard.remove();
@@ -1463,6 +1469,51 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (newBtn) {
     newBtn.addEventListener("click", () => startNewChat());
+  }
+
+  const telemetryOpenBtn = document.getElementById("telemetry-open-btn");
+  const telemetryCloseBtn = document.getElementById("telemetry-close-btn");
+  const telemetryBackdrop = document.getElementById("telemetry-backdrop");
+  const telemetryModal = document.getElementById("telemetry-modal");
+  const telemetryRefreshBtn = document.getElementById("telemetry-refresh-btn");
+
+  async function refreshTelemetryModal() {
+    const res = await apiFetch("/api/metrics/observability");
+    if (!res.ok) return;
+    const m = await res.json();
+    const set = (id, txt) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = txt;
+    };
+    set("telemetry-guard-status", m.guard_status || "Active");
+    set("tm-hit-rate", `${Number(m.cache_hit_rate_pct || 0).toFixed(1)}%`);
+    set("tm-hit-counts", `${m.cache_hits || 0} hits · ${m.cache_misses || 0} misses`);
+    set("tm-cached-latency", `${Number(m.avg_cached_latency_ms || 0).toFixed(1)} ms`);
+    set("tm-uncached-latency", `vs ${Number(m.avg_uncached_latency_ms || 0).toFixed(1)} ms uncached`);
+    set("tm-tokens-saved", String(m.estimated_tokens_saved || 0));
+    set("tm-injections-blocked", `${m.injections_blocked || 0} blocked`);
+    set("tm-guard-scans", `${m.chunks_quarantined || 0} quarantined · ${m.security_scans_total || 0} scans`);
+  }
+
+  function closeTelemetryModal() {
+    telemetryModal?.classList.add("hidden");
+    telemetryBackdrop?.classList.add("hidden");
+  }
+
+  if (telemetryOpenBtn && telemetryModal) {
+    telemetryOpenBtn.addEventListener("click", async () => {
+      telemetryBackdrop?.classList.remove("hidden");
+      telemetryModal.classList.remove("hidden");
+      await refreshTelemetryModal();
+    });
+    telemetryCloseBtn?.addEventListener("click", closeTelemetryModal);
+    telemetryBackdrop?.addEventListener("click", closeTelemetryModal);
+    telemetryRefreshBtn?.addEventListener("click", refreshTelemetryModal);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !telemetryModal.classList.contains("hidden")) {
+        closeTelemetryModal();
+      }
+    });
   }
 
   setTimeout(() => loadChatSessions(true), 400);

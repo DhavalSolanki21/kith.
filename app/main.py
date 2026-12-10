@@ -4,12 +4,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from app.api import auth, chat, notes, pages, search
+from app.api import auth, chat, metrics, notes, pages, search
 from app.api.deps import (
     get_embedding_service,
     get_llm_client,
@@ -81,6 +82,20 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    @application.middleware("http")
+    async def add_security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        return response
+
+    @application.exception_handler(Exception)
+    async def safe_unhandled_exception_handler(_request: Request, exc: Exception):
+        if settings.app_env == "production":
+            return JSONResponse(status_code=500, content={"detail": "Internal server error."})
+        raise exc
+
     application.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
     application.include_router(pages.router)
@@ -88,6 +103,7 @@ def create_app() -> FastAPI:
     application.include_router(notes.router)
     application.include_router(search.router)
     application.include_router(chat.router)
+    application.include_router(metrics.router)
 
     @application.get("/api/health", tags=["health"])
     def health_check(

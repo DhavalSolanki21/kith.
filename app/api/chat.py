@@ -17,7 +17,7 @@ from app.models.schemas import (
     CurrentUser,
 )
 from app.repositories.chat_repository import ChatRepository
-from app.services.chat_service import ChatService
+from app.services.chat_service import ChatService, PromptInjectionError
 
 router = APIRouter(prefix="/api", tags=["chat"])
 
@@ -148,15 +148,17 @@ def chat_with_notes(
     if session.title == "New chat":
         chat_repo.rename_session(session.id, user_id=current_user.id, title=_auto_title(payload.query))
 
+    try:
+        response = chat_service.answer_question(payload, user_id=current_user.id)
+    except PromptInjectionError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
     chat_repo.add_message(
         session=session,
         user_id=current_user.id,
         role="user",
         content=payload.query,
     )
-
-    response = chat_service.answer_question(payload, user_id=current_user.id)
-
     chat_repo.add_message(
         session=session,
         user_id=current_user.id,

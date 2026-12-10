@@ -16,6 +16,8 @@ from app.repositories.vector_repository import VectorRepository
 from app.services.ai.chunking_service import chunk_text
 from app.services.ai.embedding_service import EmbeddingService
 from app.services.ai.metadata_service import MetadataService
+from app.services.security_guard import sanitize_untrusted_text
+from app.services.semantic_cache import SemanticCacheService
 from app.services.text_extractor import extract_text_from_bytes
 
 
@@ -73,12 +75,14 @@ class IngestionService:
         vector_repo: VectorRepository,
         embedding_service: EmbeddingService,
         metadata_service: MetadataService,
+        semantic_cache: SemanticCacheService | None = None,
         settings: Settings | None = None,
     ) -> None:
         self.note_repo = note_repo
         self.vector_repo = vector_repo
         self.embedding_service = embedding_service
         self.metadata_service = metadata_service
+        self.semantic_cache = semantic_cache or SemanticCacheService()
         self.settings = settings or get_settings()
 
     def ingest_file(self, *, user_id: str, filename: str, data: bytes) -> NoteDetailResponse:
@@ -123,6 +127,7 @@ class IngestionService:
         content: str,
         preferred_category: str | None,
     ) -> NoteDetailResponse:
+        content = sanitize_untrusted_text(content)
         existing_categories = [c.name for c in self.note_repo.list_categories(user_id=user_id)]
         metadata = self.metadata_service.extract_metadata(
             title=title,
@@ -164,6 +169,12 @@ class IngestionService:
             self.note_repo.delete_note(note.id, user_id=user_id)
             raise
 
+        self.semantic_cache.invalidate_for_note(
+            self.note_repo.db,
+            user_id=user_id,
+            note_id=note.id,
+            category=note.category_rel.name,
+        )
         return note_to_detail(note)
 
     def reindex_note(self, note_id: str, *, user_id: str) -> NoteDetailResponse | None:
@@ -207,6 +218,12 @@ class IngestionService:
             chunks=chunks,
             embeddings=embeddings,
         )
+        self.semantic_cache.invalidate_for_note(
+            self.note_repo.db,
+            user_id=user_id,
+            note_id=updated.id,
+            category=updated.category_rel.name,
+        )
         return note_to_detail(updated)
 
     def delete_note(self, note_id: str, *, user_id: str) -> bool:
@@ -214,8 +231,17 @@ class IngestionService:
         existing = self.note_repo.get_note(note_id, user_id=user_id)
         if existing is None:
             return False
+        category_name = existing.category_rel.name if existing.category_rel else None
         self.vector_repo.delete_note_chunks(note_id, user_id=user_id)
-        return self.note_repo.delete_note(note_id, user_id=user_id)
+        deleted = self.note_repo.delete_note(note_id, user_id=user_id)
+        if deleted:
+            self.semantic_cache.invalidate_for_note(
+                self.note_repo.db,
+                user_id=user_id,
+                note_id=note_id,
+                category=category_name,
+            )
+        return deleted
 
     def get_tree(self, *, user_id: str, sort: str = "updated_desc") -> NoteTreeResponse:
         """Build the user's symmetric category folder tree sorted according to request."""

@@ -81,12 +81,14 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = Field(default=None)
     gemini_model: str = Field(default="gemini-2.0-flash")
 
-    # Ingestion & Seeding
+    # Ingestion, Security & Semantic Cache
     seed_on_startup: bool = Field(default=False)
     seed_dir: str = Field(default="./seed_notes")
     chunk_token_target: int = Field(default=400)
     chunk_token_overlap: int = Field(default=50)
     max_upload_bytes: int = Field(default=25 * 1024 * 1024)
+    max_query_chars: int = Field(default=2000, ge=100, le=10000)
+    semantic_cache_threshold: float = Field(default=0.92, ge=0.5, le=1.0)
 
     @property
     def resolved_vector_backend(self) -> Literal["pgvector", "chroma"]:

@@ -19,6 +19,8 @@ from app.services.ai.metadata_service import MetadataService
 from app.services.chat_service import ChatService
 from app.services.ingestion_service import IngestionService
 from app.services.search_service import SearchService
+from app.services.semantic_cache import SemanticCacheService
+from app.services.telemetry import ObservabilityTracker, get_observability_tracker
 
 _vector_repo_lock = threading.Lock()
 _vector_repo_instance: VectorRepository | PgVectorRepository | None = None
@@ -226,11 +228,24 @@ def get_search_service(
     )
 
 
+def get_semantic_cache_service() -> SemanticCacheService:
+    """Provide SemanticCacheService instance."""
+    return SemanticCacheService()
+
+
+def get_telemetry_tracker() -> ObservabilityTracker:
+    """Provide global ObservabilityTracker singleton."""
+    return get_observability_tracker()
+
+
 def get_chat_service(
     note_repo: NoteRepository = Depends(get_note_repository),
     vector_repo: VectorRepository = Depends(get_vector_repository),
     embedding_service: EmbeddingService = Depends(get_embedding_service),
     llm_client: LLMClient = Depends(get_llm_client),
+    semantic_cache: SemanticCacheService = Depends(get_semantic_cache_service),
+    telemetry: ObservabilityTracker = Depends(get_telemetry_tracker),
+    settings: Settings = Depends(get_settings),
 ) -> ChatService:
     """Provide ChatService for scoped, grounded RAG conversations."""
     return ChatService(
@@ -238,6 +253,9 @@ def get_chat_service(
         vector_repo=vector_repo,
         embedding_service=embedding_service,
         llm_client=llm_client,
+        semantic_cache=semantic_cache,
+        telemetry=telemetry,
+        settings=settings,
     )
 
 
